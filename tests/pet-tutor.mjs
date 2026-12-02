@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createRequire} from 'node:module';
-import {createBridge,llamaSolver,SITE_ORIGIN} from '../local-ai/bridge.mjs';
+import {createBridge,explanationParts,llamaSolver,SITE_ORIGIN} from '../local-ai/bridge.mjs';
 const {solve}=createRequire(import.meta.url)('../docs/pet-tutor.js');
 const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64');
-let forwarded=0,ready=false,hold=false,started,modelStopped;
+let forwarded=0,ready=false,hold=false,omitEnglish=false,started,modelStopped;
 const modelPort=27311;
-const solution={approach:'先找两点，再计算斜率。',solution:'(a) 斜率 = 12 ÷ 4 = 3。\n解释：(b) 直线的斜率恒定。',explanations:[{part:'(b)',english:'The gradient is constant because the graph is a straight line.',reason:'直线上的纵坐标与横坐标变化量之比恒定。'}],explanationNote:'',knowledge:['直线斜率']};
+const reason='b) 解释为什么斜率恒定。\n直线上的纵坐标与横坐标变化量之比恒定。';
+const solution={approach:'先找两点，再计算斜率。',solution:'(a) 斜率 = 12 ÷ 4 = 3。\n'+reason,explanations:[{part:'(b)',english:'The gradient is constant because the graph is a straight line.',reason}],explanationNote:'',knowledge:['直线斜率']};
+assert.deepEqual(explanationParts('解释\n合力为零，所以速度不变。'),[
+ {part:'',text:'解释\n合力为零，所以速度不变。'}
+]);
+assert.deepEqual(explanationParts('解释：(b) 直线的斜率恒定。'),[
+ {part:'(b)',text:'解释：(b) 直线的斜率恒定。'}
+]);
+assert.deepEqual(explanationParts('**(a) 解释**\n1. 合力为零。\n(b) 计算速度\n12 m/s\n### （c）（ii）Describe the motion'),[
+ {part:'(a)',text:'**(a) 解释**\n1. 合力为零。'},
+ {part:'(c)(ii)',text:'### （c）（ii）Describe the motion'}
+]);
 const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(url,init)=>{
  forwarded++;
  assert.equal(url,'http://127.0.0.1:'+modelPort+'/v1/chat/completions');
@@ -15,10 +26,10 @@ const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(ur
  const request=JSON.parse(init.body);
  assert.equal(request.model,'chapter-lab-qwen');
  assert(!('tools' in request));
- if(request.response_format.json_schema.name==='exam_explanations'){
-  assert.equal(request.messages[1].content,solution.solution);
-  assert.match(request.messages[0].content,/complete English answer.*Chinese rationale/);
-  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({explanations:solution.explanations})}}]});
+ if(!request.response_format){
+  assert.equal(request.messages[1].content,reason);
+  assert.match(request.messages[0].content,/complete answer.*in English/);
+  return Response.json({choices:[{finish_reason:'stop',message:{content:omitEnglish?'英文未生成':solution.explanations[0].english}}]});
  }
  assert.equal(request.messages[1].content[1].image_url.url,jpeg);
  assert.match(request.messages[1].content[0].text,/Find the gradient/);
@@ -68,6 +79,12 @@ try{
  assert.equal(legacy.solution,solution.solution);
  await assert.rejects(solve({image,text:'Find the gradient.',fetcher:async()=>{throw TypeError('offline');}}),/连不上本机 AI/);
  assert.equal(forwarded,2);
+ omitEnglish=true;
+ const partial=await (await request()).json();
+ assert.equal(partial.solution,solution.solution);
+ assert.deepEqual(partial.explanations,[]);
+ assert.match(partial.explanationNote,/英文作答未生成完整/);
+ omitEnglish=false;
 
  const modelStarted=new Promise(r=>started=r);
  const cancelled=new Promise(r=>modelStopped=r);
