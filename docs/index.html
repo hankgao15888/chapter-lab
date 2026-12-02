@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="登录 Chapter Lab 后，按 OxfordAQA 官方单元筛选物理、数学、进阶数学、化学、生物与经济真题，跨考试局生成章节练习卷，并在公共聊天自习室交流。"><title>Chapter Lab · 学员登录</title><link rel="stylesheet" href="style.css?v=1.28.0"><link rel="stylesheet" href="study-room.css?v=1.28.0"><link rel="stylesheet" href="auth.css?v=1.28.0"><link rel="stylesheet" href="notebook.css?v=1.28.0"><link rel="stylesheet" href="pdf-library.css?v=1.28.0"><link rel="stylesheet" href="study-assistant.css?v=1.28.0"></head>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="登录 Chapter Lab 后，按 OxfordAQA 官方单元筛选物理、数学、进阶数学、化学、生物与经济真题，跨考试局生成章节练习卷，并在公共聊天自习室交流。"><title>Chapter Lab · 学员登录</title><link rel="stylesheet" href="style.css?v=1.29.0"><link rel="stylesheet" href="study-room.css?v=1.29.0"><link rel="stylesheet" href="auth.css?v=1.29.0"><link rel="stylesheet" href="notebook.css?v=1.29.0"><link rel="stylesheet" href="pdf-library.css?v=1.29.0"><link rel="stylesheet" href="study-assistant.css?v=1.29.0"></head>
 <body class="auth-locked">
 <section id="authGate" class="auth-gate" aria-labelledby="authHeadline">
 <div class="auth-visual">
@@ -162,7 +162,7 @@
   </details>
   <section id="petCaptureComposer" aria-label="桌宠 AI 解题" data-pet-capture-ui>
   <strong>桌宠 AI 解题</strong>
-  <p id="petCaptureHint" role="status">框选一道题，桌宠会给出解法和知识点。</p>
+  <div class="pet-local-setup"><button id="petLocalCheck" class="text-button" type="button">检查本机 AI</button> · <a href="downloads/chapter-lab-local-ai-windows.zip" download>下载 Windows 本机启动器</a><p id="petLocalConnection" class="pdf-local-note" role="status"></p></div><p id="petCaptureHint" role="status">框选一道题，桌宠会给出解法和知识点。</p>
   <button id="petCaptureStart" class="quiet" type="button">框选网站题目</button>
   <button id="petCaptureDismiss" class="text-button" type="button">清除截图</button>
   <canvas id="petCapturePreview" aria-label="题目截图预览" hidden></canvas>
@@ -196,5 +196,5 @@
   <button type="button" class="quiet" data-pet-capture-entry data-pet-capture-ui>桌宠 AI · 框选题目</button><div id="assistantQuestionContent"></div>
  </div>
 </dialog>
-<div id="petCaptureOverlay" tabindex="-1" aria-label="站内截图框选" data-pet-capture-ui hidden><div class="pet-capture-guide">拖动框选完整题干和图表 <button type="button" id="petCaptureCancel" class="quiet">取消（Esc）</button></div><div id="petCaptureBox" hidden></div></div><div id="toast" role="status"></div><div id="printArea"></div><script src="login-activity.js?v=1.28.0"></script><script src="auth.js?v=1.28.0"></script>
+<div id="petCaptureOverlay" tabindex="-1" aria-label="站内截图框选" data-pet-capture-ui hidden><div class="pet-capture-guide">拖动框选完整题干和图表 <button type="button" id="petCaptureCancel" class="quiet">取消（Esc）</button></div><div id="petCaptureBox" hidden></div></div><div id="toast" role="status"></div><div id="printArea"></div><script src="login-activity.js?v=1.29.0"></script><script src="auth.js?v=1.29.0"></script>
 </body></html>

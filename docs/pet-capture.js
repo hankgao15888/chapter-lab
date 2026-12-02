@@ -28,6 +28,13 @@
    ++serial;overlay.hidden=true;drag=null;restoreComposer();hint.textContent='已取消框选。';
   }
   capture.onclick=()=>openSelection(modal);
+  const check=$('petLocalCheck'),connection=$('petLocalConnection');
+  check.onclick=async()=>{
+   check.disabled=true;connection.textContent='正在连接本机 AI…';
+   try{connection.textContent=await root.ChapterLabPetTutor.check()?'本机 AI 已就绪，可以解题。':'已连接。模型正在加载，请稍候再试。';}
+   catch(error){connection.textContent=error.message;}
+   finally{check.disabled=false;}
+  };
   for(const id of ['pdfViewerDialog','assistantQuestionDialog']){
    const dialog=$(id),entry=dialog.querySelector('[data-pet-capture-entry]');
    entry.onclick=()=>openSelection(dialog);

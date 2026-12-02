@@ -19,3 +19,5 @@ node_modules/
 __pycache__/
 .DS_Store
 Thumbs.db
+/local-ai/runtime/
+!/docs/downloads/chapter-lab-local-ai-windows.zip

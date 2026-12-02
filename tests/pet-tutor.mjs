@@ -1,22 +1,70 @@
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
 import {createRequire} from 'node:module';
+import {createBridge,llamaSolver,SITE_ORIGIN} from '../local-ai/bridge.mjs';
 const {solve}=createRequire(import.meta.url)('../docs/pet-tutor.js');
-const image={},controller=new AbortController();
-let destroyed=0,progress=0;
-const model={async create(options){
- assert.equal(options.signal,controller.signal);
- assert(options.expectedInputs.some(item=>item.type==='image'));
- options.monitor({addEventListener(name,callback){assert.equal(name,'downloadprogress');callback({loaded:.5});}});
- return {async prompt(messages,options){
-  assert.equal(messages[0].content[1].value,image);
-  assert(messages[0].content[0].value.endsWith('Find the gradient.'));
-  assert.deepEqual(options.responseConstraint.required,['solution','knowledge']);
-  return JSON.stringify({solution:'Use rise over run.',knowledge:['Gradient']});
- },destroy(){destroyed++;}};
-}};
-assert.deepEqual(await solve({model,image,text:'Find the gradient.',signal:controller.signal,onProgress:n=>progress=n}),{solution:'Use rise over run.',knowledge:['Gradient']});
-assert.equal(progress,50);assert.equal(destroyed,1);
-await assert.rejects(solve({model:null}),/本地 AI/);
-await assert.rejects(solve({model:{async create(){return {async prompt(){return '{}';},destroy(){destroyed++;}};}}}),/完整解析/);
-assert.equal(destroyed,2);
-console.log('Pet tutor: image input, restricted response format, model progress, unsupported browsers and session cleanup passed.');
+const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64');
+let forwarded=0,ready=false,hold=false,started,modelStopped;
+const modelPort=27311;
+const solution={solution:'用斜率等于纵坐标变化量除以横坐标变化量。',knowledge:['直线斜率']};
+const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(url,init)=>{
+ forwarded++;
+ assert.equal(url,'http://127.0.0.1:'+modelPort+'/v1/chat/completions');
+ assert.equal(init.redirect,'error');
+ assert.equal(init.headers.Authorization,'Bearer model-only-test-key');
+ const request=JSON.parse(init.body);
+ assert.equal(request.model,'chapter-lab-qwen');
+ assert(!('tools' in request));
+ assert.equal(request.messages[1].content[1].image_url.url,jpeg);
+ assert.match(request.messages[1].content[0].text,/Find the gradient/);
+ assert.deepEqual(request.response_format.json_schema.schema.required,['solution','knowledge']);
+ if(hold) {
+  started();
+  await new Promise((_,reject)=>init.signal.addEventListener('abort',()=>{modelStopped();reject(init.signal.reason);},{once:true}));
+ }
+ return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(solution)}}]});
+}});
+const bridge=createBridge({solve:run,ready:()=>ready,port:0});
+bridge.listen(0,'127.0.0.1');
+await once(bridge,'listening');
+const local='http://127.0.0.1:'+bridge.address().port;
+const headers={Origin:SITE_ORIGIN,'Content-Type':'application/json'};
+const request=(data={image:jpeg,text:'Find the gradient.'},extra={})=>fetch(local+'/v1/solve',{method:'POST',headers,body:JSON.stringify(data),...extra});
+try{
+ const check=await fetch(local+'/health',{headers:{Origin:SITE_ORIGIN}});
+ assert.equal(check.headers.get('Access-Control-Allow-Origin'),SITE_ORIGIN);
+ assert.equal((await check.json()).ready,false);
+ assert.equal((await request()).status,503);
+ ready=true;
+ const preflight=await fetch(local+'/v1/solve',{method:'OPTIONS',headers:{Origin:SITE_ORIGIN,'Access-Control-Request-Method':'POST'}});
+ assert.equal(preflight.status,204);
+ assert.equal(preflight.headers.get('Access-Control-Allow-Headers'),'Content-Type');
+ const rejected=await request(undefined,{headers:{Origin:'https://unrelated.example','Content-Type':'application/json'}});
+ assert.equal(rejected.status,403);
+ assert.equal(rejected.headers.get('Access-Control-Allow-Origin'),null);
+ assert.equal((await request(undefined,{headers:{'Content-Type':'application/json'}})).status,403);
+ assert.equal((await request({image:'https://unrelated.example/image.jpg'})).status,400);
+ assert.equal(forwarded,0);
+ const image={width:160,height:100,toDataURL(format){assert.equal(format,'image/jpeg');return jpeg;}};
+ const result=await solve({image,text:'Find the gradient.',fetcher:(url,init)=>{
+  assert.equal(url,'http://127.0.0.1:18769/v1/solve');
+  assert.equal(init.targetAddressSpace,'loopback');
+  assert.equal(init.credentials,'omit');
+  return fetch(local+'/v1/solve',{...init,headers:{...init.headers,Origin:SITE_ORIGIN}});
+ }});
+ assert.deepEqual(result,solution);
+ await assert.rejects(solve({image,text:'Find the gradient.',fetcher:async()=>{throw TypeError('offline');}}),/连不上本机 AI/);
+ assert.equal(forwarded,1);
+
+ const modelStarted=new Promise(r=>started=r);
+ const cancelled=new Promise(r=>modelStopped=r);
+ const controller=new AbortController();hold=true;
+ const running=request(undefined,{signal:controller.signal}).catch(e=>e);
+ await modelStarted;
+ assert.equal((await request()).status,429);
+ controller.abort();
+ await cancelled;await running;
+}finally{
+ bridge.close();bridge.closeAllConnections();
+}
+console.log('Pet local AI: loopback image request, site restriction, CORS, readiness, output, no tools, cancellation and feedback passed.');
