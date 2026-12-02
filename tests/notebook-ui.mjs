@@ -14,7 +14,7 @@ function app(storage,pdfRows=[]){
    const classes=new Set();
    const el={value:'',checked:false,innerHTML:'',textContent:'',dataset:{},style:{},attributes:{},disabled:false,open:false,
     classList:{toggle(name,enabled){if(enabled===undefined)enabled=!classes.has(name);enabled?classes.add(name):classes.delete(name);},add(...names){names.forEach(name=>classes.add(name));},remove(...names){names.forEach(name=>classes.delete(name));},contains:name=>classes.has(name)},
-    setAttribute(name,value){this.attributes[name]=value;},querySelectorAll(){return [];},querySelector:element,scrollIntoView(){},showModal(){this.open=true;},close(){this.open=false;},addEventListener(){}};
+    setAttribute(name,value){this.attributes[name]=value;},querySelectorAll(){return [];},querySelector:element,scrollIntoView(){},insertAdjacentHTML(_position,html){this.innerHTML+=html;},showModal(){this.open=true;},close(){this.open=false;},addEventListener(){}};
    elements.set(selector,el);
   }
   return elements.get(selector);
@@ -32,10 +32,26 @@ function app(storage,pdfRows=[]){
   ChapterLabQuestions:{subscribe(){},state:()=>({}),load:async()=>{}},
   setTimeout:()=>0,clearTimeout(){},addEventListener(){}});
  context.window=context;
+ let archiveObserver;
+ context.IntersectionObserver=class{constructor(callback){archiveObserver=callback;}observe(){}};
  vm.runInContext(fs.readFileSync(new URL('../docs/app.js',import.meta.url),'utf8'),context);
  function click(dataset,selector){const target={dataset,closest:query=>query===selector?target:null};return {target};}
- return {element,assistant:assistantActions,openedPDFs,async settle(){await Promise.resolve();await Promise.resolve();},home(){vm.runInContext("switchView('notebook')",context);},history(){vm.runInContext("switchView('history')",context);},subject(subject){element('#notebookSubjects').onclick(click({notebookSubject:subject},'[data-notebook-subject]'));},tab(status){element('#notebookStatusTabs').onclick(click({notebookStatus:status},'[data-notebook-status]'));},result(id,status){const event=click({questionId:id,notebookResult:status},'[data-notebook-result]');clicks.forEach(handler=>handler(event));}};
+ return {element,assistant:assistantActions,openedPDFs,async settle(){await Promise.resolve();await Promise.resolve();},archive(){vm.runInContext("switchView('papers')",context);},scrollArchive(){archiveObserver([{isIntersecting:true}]);},home(){vm.runInContext("switchView('notebook')",context);},history(){vm.runInContext("switchView('history')",context);},subject(subject){element('#notebookSubjects').onclick(click({notebookSubject:subject},'[data-notebook-subject]'));},tab(status){element('#notebookStatusTabs').onclick(click({notebookStatus:status},'[data-notebook-status]'));},result(id,status){const event=click({questionId:id,notebookResult:status},'[data-notebook-result]');clicks.forEach(handler=>handler(event));}};
 }
+const archive=app({});
+archive.archive();
+const archiveCount=()=>[...archive.element('#paperList').innerHTML.matchAll(/class="archive-row"/g)].length;
+assert.equal(archiveCount(),25);
+archive.scrollArchive();
+assert.equal(archiveCount(),50,'Scrolling appends the next results rather than replacing existing papers');
+archive.element('#paperMore').onclick();
+assert.equal(archiveCount(),75);
+archive.element('#paperSearch').value='no-such-paper';
+archive.element('#paperSearch').oninput();
+assert.equal(archiveCount(),0);
+assert.equal(archive.element('#paperMore').hidden,true);
+archive.scrollArchive();
+assert.equal(archiveCount(),0,'The scroll trigger does not append stale search results');
 const storage={'chapterlab-v1':JSON.stringify({practice:{[physics[0].id]:'wrong',[physics[1].id]:'wrong',[physics[2].id]:'correct',[chemistry.id]:'wrong'},overrides:{},papers:[]})};
 let ui=app(storage);await ui.settle();ui.home();
 assert.equal((ui.element('#notebookSubjects').innerHTML.match(/data-notebook-subject=/g)||[]).length,6);

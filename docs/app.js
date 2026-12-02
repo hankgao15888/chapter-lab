@@ -43,7 +43,7 @@ const practiceStore=ChapterLabPracticeSync.open(practiceStorage,ChapterLabAuth.n
  mayClaim:ChapterLabAuth.isOnlyLocalStudent(),migrateNotebook:old=>{old.notebook=notebookModel.migrate(old,notebookSubjectFor);}
 });
 let saved=practiceStore.initial();
-let state={subject:'physics',view:'bank',notebookSubject:null,notebookStatus:'wrong',chapters:new Set(),basket:[],page:1,paperPage:1,wrongPage:1,unmapped:false,title:'',minutes:90};
+let state={subject:'physics',view:'bank',notebookSubject:null,notebookStatus:'wrong',chapters:new Set(),basket:[],page:1,wrongPage:1,unmapped:false,title:'',minutes:90};
 let previewQuestions=[];
 const drafts={};
 const pdfLibrary=ChapterLabPDFLibrary.create({chapters:DB.chapters,getOwner:()=>ChapterLabAuth.currentStudent(),getSubject:()=>state.subject,toast,onImported:()=>switchView('history'),onChange:()=>{syncPractice();if(state.view==='notebook')renderNotebook();},practiceSync:{
@@ -123,9 +123,32 @@ function bindCards(selector='#questionList'){$$(selector+' article').forEach(el=
  if(b.dataset.action==='map'){const slot=el.querySelector('.mapping-slot');if(slot.innerHTML){slot.innerHTML='';return;}slot.innerHTML=`<div class="mapping-editor"><p>对照原图选择章节，可按 Ctrl / Command 多选。</p><select multiple size="8">${DB.chapters.filter(c=>c.subject===q.subject).map(c=>`<option value="${c.id}" ${qCh(q).includes(c.id)?'selected':''}>${esc(c.code)} · ${esc(c.zh)} (${c.level})</option>`).join('')}</select><button class="primary" data-save-map>保存调整</button> <button class="quiet" data-reset-map>恢复自动建议</button></div>`;slot.querySelector('[data-save-map]').onclick=()=>{saved.overrides[q.id]=[...slot.querySelector('select').selectedOptions].map(o=>o.value);persist();renderChapters();renderBank();if(state.view==='notebook')renderNotebook();toast('章节调整已保存。');};slot.querySelector('[data-reset-map]').onclick=()=>{delete saved.overrides[q.id];persist();renderChapters();renderBank();if(state.view==='notebook')renderNotebook();};}
  });});}
 function pagination(page,count,type){return `<div class="pagination"><button data-page="${page-1}" data-type="${type}" ${page===1?'disabled':''}>← 上一页</button><span>${page} / ${count}</span><button data-page="${page+1}" data-type="${type}" ${page===count?'disabled':''}>下一页 →</button></div>`;}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(!b)return;if(b.dataset.type==='question'){state.page=Number(b.dataset.page);renderBank();$('.results-head').scrollIntoView({behavior:'smooth',block:'start'});}else if(b.dataset.type==='notebook'){state.wrongPage=Number(b.dataset.page);renderNotebook();$('#notebookView').scrollIntoView({behavior:'smooth',block:'start'});}else{state.paperPage=Number(b.dataset.page);renderPapers();$('#papersView').scrollIntoView({behavior:'smooth'});}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(!b)return;if(b.dataset.type==='question'){state.page=Number(b.dataset.page);renderBank();$('.results-head').scrollIntoView({behavior:'smooth',block:'start'});}else if(b.dataset.type==='notebook'){state.wrongPage=Number(b.dataset.page);renderNotebook();$('#notebookView').scrollIntoView({behavior:'smooth',block:'start'});}});
 function updateBasket(){state.basket=state.basket.filter(id=>QM.has(id));$$('.question-card [data-action="add"]').forEach(button=>{const el=button.closest('[data-id]'),q=QM.get(el.dataset.id);if(!q||q.autoSelectable===false||q.withdrawn)return;const added=state.basket.includes(q.id);button.classList.toggle('added',added);button.textContent=added?'✓ 已加入':'＋ 加入练习卷';});const qs=state.basket.map(id=>QM.get(id)),unknown=qs.filter(q=>!q.marks).length;$('#basketCount').textContent=`${qs.length} 道题`;$('#basketMarks').textContent=qs.length?`${total(qs)} 分${unknown?` + ${unknown} 道待核分`:''} · 约 ${state.minutes} 分钟`:'从题库加入，或智能生成';}
-function renderPapers(){const term=$('#paperSearch').value.trim().toLowerCase();const rows=DB.papers.filter(p=>p.subject===state.subject&&`${p.title} ${p.unit} ${BOARD[p.board]} ${p.year}`.toLowerCase().includes(term));const count=Math.max(1,Math.ceil(rows.length/25));state.paperPage=Math.min(count,state.paperPage);$('#paperList').innerHTML=rows.slice((state.paperPage-1)*25,state.paperPage*25).map(p=>`<div class="archive-row">${badge(p.board)}<div><strong>${esc(p.title)}</strong><small>${esc(p.unit)} · ${SUBJECT[p.subject]}</small></div>${DB.importedPapers.includes(p.id)?'<span class="tag">已拆题</span>':`<span class="tag">${esc(DB.coverage?.unavailable?.find(item=>item.id===p.id)?.reason||'暂未拆题')}</span>`}<div class="row-links"><a href="${p.qp}" target="_blank" rel="noopener">试题原卷 ↗</a>${p.ms?`<a href="${p.ms}" target="_blank" rel="noopener">评分标准 ↗</a>`:'<span>暂无答案链接</span>'}</div></div>`).join('')||'<div class="empty-state">没有匹配的试卷。</div>';$('#paperPagination').innerHTML=pagination(state.paperPage,count,'paper');}
+const archiveBatch=25;
+let archiveRows=[],archiveShown=0;
+function appendPapers(){
+ if(state.view!=='papers'||archiveShown>=archiveRows.length)return;
+ const next=archiveRows.slice(archiveShown,archiveShown+archiveBatch);
+ $('#paperList').insertAdjacentHTML('beforeend',next.map(p=>`<div class="archive-row">${badge(p.board)}<div><strong>${esc(p.title)}</strong><small>${esc(p.unit)} · ${SUBJECT[p.subject]}</small></div>${DB.importedPapers.includes(p.id)?'<span class="tag">已拆题</span>':`<span class="tag">${esc(DB.coverage?.unavailable?.find(item=>item.id===p.id)?.reason||'暂未拆题')}</span>`}<div class="row-links"><a href="${esc(p.qp)}" target="_blank" rel="noopener">试题原卷 ↗</a>${p.ms?`<a href="${esc(p.ms)}" target="_blank" rel="noopener">评分标准 ↗</a>`:'<span>暂无答案链接</span>'}</div></div>`).join(''));
+ archiveShown+=next.length;
+ $('#paperMore').hidden=archiveShown>=archiveRows.length;
+ $('#paperCount').textContent='已显示 '+archiveShown+' / '+archiveRows.length+' 份试卷';
+}
+function renderPapers(){
+ const term=$('#paperSearch').value.trim().toLowerCase();
+ archiveRows=DB.papers.filter(p=>p.subject===state.subject&&`${p.title} ${p.unit} ${BOARD[p.board]} ${p.year}`.toLowerCase().includes(term));
+ archiveShown=0;
+ $('#paperList').innerHTML=archiveRows.length?'':'<div class="empty-state">没有匹配的试卷。</div>';
+ $('#paperMore').hidden=!archiveRows.length;
+ $('#paperCount').textContent=archiveRows.length?'':'0 份匹配试卷';
+ appendPapers();
+}
+$('#paperMore').onclick=appendPapers;
+if(window.IntersectionObserver){
+ const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)&&!$('#paperMore').hidden)appendPapers();},{rootMargin:'0px 0px 160px 0px'});
+ observer.observe($('#paperMore'));
+}
 function notebookQuestions(){return [...QM.values()].filter(q=>q.subject===state.notebookSubject&&notebookModel.includes(saved,q.id,state.notebookStatus)).concat((pdfLibrary.entries?.()||[]).filter(q=>q.subject===state.notebookSubject&&q.notebookStatus===state.notebookStatus));}
 function notebookPool(){
  const chapter=$('#notebookChapter').value,term=$('#notebookSearch').value.trim().toLowerCase();
@@ -201,9 +224,9 @@ $('#notebookPractice').onclick=()=>{
 };
 function switchView(view){if(view==='notebook')state.notebookSubject=null;state.view=view;document.body.dataset.view=view;$$('.view').forEach(x=>x.classList.add('hidden'));$('#'+view+'View').classList.remove('hidden');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#basket').classList.toggle('study-hidden',view==='study');if(view==='papers')renderPapers();if(view==='history')renderHistory();if(view==='notebook')renderNotebook();}
 $$('.nav').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
-function selectSubject(subject){drafts[state.subject]={basket:[...state.basket],title:state.title,minutes:state.minutes,target:state.target};state.subject=subject;Object.assign(state,{basket:[],title:'',minutes:90,target:undefined},drafts[state.subject]||{});state.chapters.clear();state.page=1;state.paperPage=1;state.wrongPage=1;$('#notebookSearch').value='';$('#notebookChapter').value='';state.unmapped=false;$$('[data-subject]').forEach(x=>x.classList.toggle('selected',x.dataset.subject===subject));activateSubject(state.subject);updateBasket();if(state.view==='papers')renderPapers();if(state.view==='history')renderHistory();if(state.view==='notebook')renderNotebook();}
+function selectSubject(subject){drafts[state.subject]={basket:[...state.basket],title:state.title,minutes:state.minutes,target:state.target};state.subject=subject;Object.assign(state,{basket:[],title:'',minutes:90,target:undefined},drafts[state.subject]||{});state.chapters.clear();state.page=1;state.wrongPage=1;$('#notebookSearch').value='';$('#notebookChapter').value='';state.unmapped=false;$$('[data-subject]').forEach(x=>x.classList.toggle('selected',x.dataset.subject===subject));activateSubject(state.subject);updateBasket();if(state.view==='papers')renderPapers();if(state.view==='history')renderHistory();if(state.view==='notebook')renderNotebook();}
 $$('[data-subject]').forEach(b=>b.onclick=()=>selectSubject(b.dataset.subject));
-['level','year','difficulty','onlyWrong','excludeDone'].forEach(id=>$('#'+id).onchange=()=>{state.page=1;renderBank();});$$('.boards input[value]').forEach(x=>x.onchange=()=>{state.page=1;refreshYears();renderBank();});let searchTimer;$('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.page=1;renderBank();},180);};$('#paperSearch').oninput=()=>{state.paperPage=1;renderPapers();};
+['level','year','difficulty','onlyWrong','excludeDone'].forEach(id=>$('#'+id).onchange=()=>{state.page=1;renderBank();});$$('.boards input[value]').forEach(x=>x.onchange=()=>{state.page=1;refreshYears();renderBank();});let searchTimer;$('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.page=1;renderBank();},180);};$('#paperSearch').oninput=()=>{renderPapers();};
 $('#clearChapters').onclick=()=>{state.chapters.clear();state.unmapped=false;renderChapters();renderBank();};$('#unmappedBtn').onclick=()=>{state.unmapped=!state.unmapped;state.chapters.clear();state.page=1;renderChapters();renderBank();};$('#clearBasket').onclick=()=>{state.basket=[];updateBasket();renderBank();};
 
 // A bounded subset-sum search approaches the score target without repeating a question.

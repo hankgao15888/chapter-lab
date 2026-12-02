@@ -17,7 +17,7 @@ body.auth-locked #studyAssistant,body.auth-booting #studyAssistant,#studyAssista
 @keyframes assistant-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes assistant-blink{0%,89%,94%,100%{transform:scaleY(1)}92%{transform:scaleY(.12)}}
 @media(prefers-reduced-motion:reduce){.assistant-pet-art,.pet-eye::after{animation:none}}
-#assistantPanel{position:fixed;display:flex;flex-direction:column;width:min(370px,calc(100vw - 16px));max-height:min(640px,calc(100dvh - 16px));padding:14px;overflow:auto;background:#fafcf6;border:1px solid var(--line);border-radius:15px;box-shadow:0 12px 38px #12372a32}
+#assistantPanel{position:fixed;display:flex;flex-direction:column;width:min(370px,calc(100vw - 16px));max-height:min(640px,calc(100dvh - 16px));padding:14px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;background:#fafcf6;border:1px solid var(--line);border-radius:15px;box-shadow:0 12px 38px #12372a32}
 .assistant-heading,.assistant-tabs,.assistant-actions,.assistant-filters,.assistant-practice{display:flex;align-items:center;gap:8px}
 .assistant-heading{justify-content:space-between}
 .assistant-heading h2{flex:1;touch-action:none;user-select:none;cursor:grab;font-size:18px;margin:0;color:var(--ink)}
@@ -30,7 +30,7 @@ body.auth-locked #studyAssistant,body.auth-booting #studyAssistant,#studyAssista
 .assistant-field input,.assistant-field select{width:100%;border:1px solid var(--line);padding:8px;border-radius:7px;background:white;color:var(--ink);font-size:13px}
 .assistant-actions{flex-wrap:wrap}
 #assistantStatus{font-size:12px;color:var(--ink);margin:10px 0 6px}
-#assistantResults{list-style:none;margin:0;padding:0;min-height:0;overflow:auto;overscroll-behavior:contain}
+#assistantResults{list-style:none;margin:0;padding:0;}
 #assistantResults li+li{margin-top:5px}
 .assistant-result{display:block;width:100%;text-align:left;text-decoration:none;padding:7px 9px;background:white;border:1px solid var(--line);border-radius:7px;color:var(--ink);overflow-wrap:anywhere}
 .assistant-result:hover,.assistant-result:focus-visible{border-color:#5b896e}
@@ -73,3 +73,6 @@ body.auth-locked #studyAssistant,body.auth-booting #studyAssistant,#studyAssista
 #petCaptureResult{overflow-wrap:anywhere}
 #petCaptureResult p{white-space:pre-wrap}
 .pet-reader-entry {position:absolute;top:.55rem;right:3.45rem;z-index:2}.pet-reader-entry button{padding:.24rem .6rem;font-size:.75rem}
+
+/* One scroll area per assistant panel, including search results and its load-more button. */
+#assistantPanel > *{flex-shrink:0}
