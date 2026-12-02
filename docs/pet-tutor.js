@@ -8,8 +8,8 @@
  async function check(){
   const response=await request('/health',{signal:AbortSignal.timeout(4500)});
   const status=response.ok?await response.json():null;
-  if(status?.service!=='chapter-lab-local-ai'||status.version!==1)throw Error('本机 AI 助手版本不匹配，请使用新版启动器。');
-  return Boolean(status.ready);
+  if(status?.service!=='chapter-lab-local-ai'||![1,2].includes(status.version))throw Error('本机 AI 助手版本不匹配，请使用新版启动器。');
+  return {ready:Boolean(status.ready),tutor:status.version===2};
  }
  async function solve({image,text,signal,fetcher}){
   if(!image?.width||!image.height||typeof image.toDataURL!=='function')throw Error('请先框选并确认题目截图。');
@@ -25,7 +25,7 @@
   let value;try{value=await output.json();}catch{throw Error('本机 AI 没有返回完整解析，请重试。');}
   if(!output.ok)throw Error(typeof value?.error==='string'?value.error:'本机 AI 暂时无法解题。');
   if(typeof value?.solution!=='string'||!value.solution.trim()||!Array.isArray(value.knowledge)||!value.knowledge.every(item=>typeof item==='string'))throw Error('没有生成完整解析，请重新框选后重试。');
-  return {solution:value.solution.slice(0,12000),knowledge:value.knowledge.slice(0,8).map(x=>x.slice(0,600))};
+  return {approach:typeof value.approach==='string'?value.approach.slice(0,1600):'',solution:value.solution.slice(0,12000),knowledge:value.knowledge.slice(0,8).map(x=>x.slice(0,600))};
  }
  function mount({button,panel,pet,bubble,result,cancel,getSelection}){
   let active;
@@ -45,6 +45,7 @@
     if(active!==controller)return;
     bubble.textContent='解题思路整理好了';
     const add=(tag,value)=>{const el=root.document.createElement(tag);el.textContent=value;result.append(el);return el;};
+    if(answer.approach){add('h4','先看思路');add('p',answer.approach);}
     add('h4','具体解法');add('p',answer.solution);add('h4','用到的知识点');
     if(answer.knowledge.length){const list=add('ul','');for(const item of answer.knowledge){const li=root.document.createElement('li');li.textContent=item;list.append(li);}}
     else add('p','题目信息不足时，请重新框选完整题干。');

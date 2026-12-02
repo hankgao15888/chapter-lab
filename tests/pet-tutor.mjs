@@ -6,7 +6,7 @@ const {solve}=createRequire(import.meta.url)('../docs/pet-tutor.js');
 const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64');
 let forwarded=0,ready=false,hold=false,started,modelStopped;
 const modelPort=27311;
-const solution={solution:'用斜率等于纵坐标变化量除以横坐标变化量。',knowledge:['直线斜率']};
+const solution={approach:'先找两点，再计算斜率。',solution:'用斜率等于纵坐标变化量除以横坐标变化量。',knowledge:['直线斜率']};
 const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(url,init)=>{
  forwarded++;
  assert.equal(url,'http://127.0.0.1:'+modelPort+'/v1/chat/completions');
@@ -17,7 +17,7 @@ const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(ur
  assert(!('tools' in request));
  assert.equal(request.messages[1].content[1].image_url.url,jpeg);
  assert.match(request.messages[1].content[0].text,/Find the gradient/);
- assert.deepEqual(request.response_format.json_schema.schema.required,['solution','knowledge']);
+ assert.deepEqual(request.response_format.json_schema.schema.required,['approach','solution','knowledge']);
  if(hold) {
   started();
   await new Promise((_,reject)=>init.signal.addEventListener('abort',()=>{modelStopped();reject(init.signal.reason);},{once:true}));
@@ -33,7 +33,7 @@ const request=(data={image:jpeg,text:'Find the gradient.'},extra={})=>fetch(loca
 try{
  const check=await fetch(local+'/health',{headers:{Origin:SITE_ORIGIN}});
  assert.equal(check.headers.get('Access-Control-Allow-Origin'),SITE_ORIGIN);
- assert.equal((await check.json()).ready,false);
+ assert.deepEqual(await check.json(),{service:"chapter-lab-local-ai",ready:false,version:2});
  assert.equal((await request()).status,503);
  ready=true;
  const preflight=await fetch(local+'/v1/solve',{method:'OPTIONS',headers:{Origin:SITE_ORIGIN,'Access-Control-Request-Method':'POST'}});
@@ -53,6 +53,9 @@ try{
   return fetch(local+'/v1/solve',{...init,headers:{...init.headers,Origin:SITE_ORIGIN}});
  }});
  assert.deepEqual(result,solution);
+ const legacy=await solve({image,fetcher:async()=>Response.json({solution:solution.solution,knowledge:solution.knowledge})});
+ assert.equal(legacy.approach,'');
+ assert.equal(legacy.solution,solution.solution);
  await assert.rejects(solve({image,text:'Find the gradient.',fetcher:async()=>{throw TypeError('offline');}}),/连不上本机 AI/);
  assert.equal(forwarded,1);
 
