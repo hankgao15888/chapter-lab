@@ -1,3 +1,3 @@
 桌宠解题搭档改进答题格式：计算题给出完整计算与解析，解释题给出英文作答与中文原因，混合题逐小问处理。答案末尾列出知识点。
 
-在线使用：https://hankgao15888.github.io/chapter-lab/?v=1.30.1
+在线使用：https://hankgao15888.github.io/chapter-lab/?v=1.30.2
