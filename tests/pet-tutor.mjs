@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {createBridge,explanationParts,llamaSolver,SITE_ORIGIN} from '../local-ai/bridge.mjs';
 const {solve}=createRequire(import.meta.url)('../docs/pet-tutor.js');
 const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64');
-let forwarded=0,ready=false,hold=false,omitEnglish=false,started,modelStopped;
+let forwarded=0,ready=false,holdAt,omitEnglish=false,started,modelStopped;
 const modelPort=27311;
 const reason='b) 解释为什么斜率恒定。\n直线上的纵坐标与横坐标变化量之比恒定。';
 const solution={approach:'先找两点，再计算斜率。',solution:'(a) 斜率 = 12 ÷ 4 = 3。\n'+reason,explanations:[{part:'(b)',english:'The gradient is constant because the graph is a straight line.',reason}],explanationNote:'',knowledge:['直线斜率']};
@@ -26,6 +26,11 @@ const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(ur
  const request=JSON.parse(init.body);
  assert.equal(request.model,'chapter-lab-qwen');
  assert(!('tools' in request));
+ const stage=request.response_format?'solution':'english';
+ if(holdAt===stage){
+  started?.();
+  await new Promise((_,reject)=>init.signal.addEventListener('abort',()=>{modelStopped?.();reject(init.signal.reason);},{once:true}));
+ }
  if(!request.response_format){
   assert.equal(request.messages[1].content,reason);
   assert.match(request.messages[0].content,/complete answer.*in English/);
@@ -36,13 +41,9 @@ const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(ur
  const instructions=request.messages[0].content;
  assert.match(instructions,/单位换算.*带单位代入.*中间结果/);
  assert.deepEqual(request.response_format.json_schema.schema.required,['approach','solution','knowledge']);
- if(hold) {
-  started();
-  await new Promise((_,reject)=>init.signal.addEventListener('abort',()=>{modelStopped();reject(init.signal.reason);},{once:true}));
- }
  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(solution)}}]});
 }});
-const bridge=createBridge({solve:run,ready:()=>ready,port:0});
+const bridge=createBridge({solve:run,ready:()=>ready,port:0,timeoutMs:500});
 bridge.listen(0,'127.0.0.1');
 await once(bridge,'listening');
 const local='http://127.0.0.1:'+bridge.address().port;
@@ -86,9 +87,23 @@ try{
  assert.match(partial.explanationNote,/英文作答未生成完整/);
  omitEnglish=false;
 
+ holdAt='english';
+ const englishTimedOut=await request();
+ assert.equal(englishTimedOut.status,200);
+ const completed=await englishTimedOut.json();
+ assert.equal(completed.solution,solution.solution);
+ assert.deepEqual(completed.knowledge,solution.knowledge);
+ assert.match(completed.explanationNote,/英文作答时超时/);
+ holdAt='solution';
+ const solutionTimedOut=await request();
+ assert.equal(solutionTimedOut.status,504);
+ assert.match((await solutionTimedOut.json()).error,/限时内未完成解法/);
+ holdAt=undefined;
+ assert.equal((await request()).status,200);
+
  const modelStarted=new Promise(r=>started=r);
  const cancelled=new Promise(r=>modelStopped=r);
- const controller=new AbortController();hold=true;
+ const controller=new AbortController();holdAt='solution';
  const running=request(undefined,{signal:controller.signal}).catch(e=>e);
  await modelStarted;
  assert.equal((await request()).status,429);
@@ -97,4 +112,4 @@ try{
 }finally{
  bridge.close();bridge.closeAllConnections();
 }
-console.log('Pet local AI: loopback image request, site restriction, CORS, readiness, output, no tools, cancellation and feedback passed.');
+console.log('Pet local AI: loopback, site restriction, CORS, bilingual output, timeout recovery and cancellation passed.');

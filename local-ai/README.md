@@ -2,7 +2,7 @@
 
 1. 安装 [Node.js 22 或更高版本](https://nodejs.org/)（已有则跳过）。
 2. 解压启动器 ZIP，双击 `Start-Chapter-Lab-AI.cmd`。第一次会从官方来源下载约 1.6 GB 的模型和运行组件，并校验文件。之后会复用下载好的文件。
-3. 等窗口显示 READY，保持窗口打开。用桌面 Edge 或 Chrome 打开 [Chapter Lab](https://hankgao15888.github.io/chapter-lab/?v=1.30.3)，登录后点击桌宠 →「检查本机 AI」。若网站提示允许访问本机网络，选择允许。
+3. 等窗口显示 READY，保持窗口打开。用桌面 Edge 或 Chrome 打开 [Chapter Lab](https://hankgao15888.github.io/chapter-lab/?v=1.30.4)，登录后点击桌宠 →「检查本机 AI」。若网站提示允许访问本机网络，选择允许。
 4. 点「框选网站题目」，检查预览，再点「开始解题」。每次只框一道题，包含题干、图表和所需条件。关掉启动窗口或按 Ctrl+C 可停止服务。
 
 模型是 [Qwen3-VL 2B Instruct](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF)，通过 [llama.cpp](https://github.com/ggml-org/llama.cpp) 在电脑上推理。启动后解题不需要外部 AI 服务，不需要 API 密钥。Chapter Lab 的登录和题库下载仍照常联网。轻量模型可能漏读图表或算错，复杂题可逐小问选择。
