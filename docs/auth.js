@@ -16,7 +16,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
-  const VERSION = '1.27.0';
+  const VERSION = '1.28.0';
   const ACCOUNTS_KEY = 'chapterlab-device-accounts-v1';
   const SESSION_KEY = 'chapterlab-student-session-v1';
   const ACCESS_CACHE_KEY = 'chapterlab-access-controls-v1';
@@ -44,6 +44,8 @@
     'file-sync-folder.js',
     'file-sync.js',
     'pet-tutor.js',
+    'vendor/html2canvas/html2canvas.min.js',
+    'pet-capture.js',
     'pdf-library.js',
     'study-assistant.js',
     'app.js'

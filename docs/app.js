@@ -436,3 +436,5 @@ ChapterLabAssistant.mount({
   $('#notebookView').scrollIntoView({block:'start'});
  }
 });
+
+window.ChapterLabPetCapture?.start();

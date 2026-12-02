@@ -1,0 +1,70 @@
+(function(root){
+ 'use strict';
+ function bounds(a,b,width,height){
+  const clamp=(value,max)=>Math.max(0,Math.min(max,value));
+  const left=Math.floor(clamp(Math.min(a.x,b.x),width)),top=Math.floor(clamp(Math.min(a.y,b.y),height));
+  return {left,top,width:Math.ceil(clamp(Math.max(a.x,b.x),width))-left,height:Math.ceil(clamp(Math.max(a.y,b.y),height))-top};
+ }
+ function start(){
+  const doc=root.document,$=id=>doc.getElementById(id);
+  const composer=$('petCaptureComposer'),capture=$('petCaptureStart'),preview=$('petCapturePreview'),ask=$('petCaptureAsk'),hint=$('petCaptureHint'),overlay=$('petCaptureOverlay'),box=$('petCaptureBox');
+  const panel=$('assistantPanel'),launch=$('assistantLaunch');
+  let image=null,drag=null,source=null,modal=null,serial=0;
+  const tutor=root.ChapterLabPetTutor.mount({button:ask,panel:$('petCaptureTutor'),pet:$('petCaptureAnimal'),bubble:$('petCaptureBubble'),result:$('petCaptureResult'),cancel:$('petCaptureStop'),getSelection:()=>image?{image,text:''}:null});
+  const point=e=>({x:e.clientX,y:e.clientY});
+  function openSelection(dialog=null){
+   if(!overlay.hidden)return;
+   ++serial;tutor.reset();image=null;preview.hidden=true;ask.hidden=true;drag=null;
+   modal=dialog;source=dialog||doc.body;
+   if(dialog){dialog.append(composer,overlay);composer.classList.add('pet-capture-modal');}
+   composer.hidden=true;
+   panel.style.visibility='hidden';overlay.hidden=false;box.hidden=true;overlay.focus();
+  }
+  function restoreComposer(){
+   panel.style.visibility='';composer.hidden=false;
+   if(!modal&&!panel.hidden&&capture.isConnected)capture.focus();
+  }
+  function stop(){
+   ++serial;overlay.hidden=true;drag=null;restoreComposer();hint.textContent='已取消框选。';
+  }
+  capture.onclick=()=>openSelection(modal);
+  for(const id of ['pdfViewerDialog','assistantQuestionDialog']){
+   const dialog=$(id),entry=dialog.querySelector('[data-pet-capture-entry]');
+   entry.onclick=()=>openSelection(dialog);
+   dialog.addEventListener('close',()=>{if(modal!==dialog)return;stop();tutor.reset();image=null;preview.hidden=true;ask.hidden=true;panel.querySelector('.assistant-heading').after(composer);doc.body.append(overlay);composer.classList.remove('pet-capture-modal');modal=null;});
+  }
+  $('petCaptureDismiss').onclick=()=>{++serial;tutor.reset();image=null;preview.hidden=true;ask.hidden=true;composer.hidden=Boolean(modal);hint.textContent='框选一道题，桌宠会给出解法和知识点。';};
+  function draw(rect){Object.assign(box.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});box.hidden=false;}
+  overlay.addEventListener('pointerdown',e=>{
+   if(e.button!==0||e.target.closest('button')||drag)return;
+   drag={id:e.pointerId,start:point(e)};overlay.setPointerCapture(e.pointerId);draw(bounds(drag.start,drag.start,root.innerWidth,root.innerHeight));
+  });
+  overlay.addEventListener('pointermove',e=>{if(drag?.id===e.pointerId)draw(bounds(drag.start,point(e),root.innerWidth,root.innerHeight));});
+  overlay.addEventListener('pointercancel',stop);
+  overlay.addEventListener('pointerup',async e=>{
+   if(drag?.id!==e.pointerId)return;
+   const rect=bounds(drag.start,point(e),root.innerWidth,root.innerHeight);drag=null;
+   if(rect.width<24||rect.height<24){box.hidden=true;return;}
+   const request=++serial,target=source,base=target.getBoundingClientRect();
+   overlay.hidden=true;restoreComposer();hint.textContent='正在截取所选区域…';
+   const x=Math.max(rect.left,Math.ceil(base.left)),y=Math.max(rect.top,Math.ceil(base.top));
+   const width=Math.min(rect.left+rect.width,Math.floor(base.right))-x,height=Math.min(rect.top+rect.height,Math.floor(base.bottom))-y;
+   try{
+    if(width<24||height<24)throw Error('请在题目区域内框选完整题目。');
+    const render=root.html2canvas;
+    if(!render)throw Error('截图组件未加载，请刷新后重试。');
+    const shot=await render(target,{x:x-base.left,y:y-base.top,width,height,scale:Math.min(2,1800/Math.max(width,height)),backgroundColor:'#ffffff',logging:false,useCORS:true,imageTimeout:4000,ignoreElements:el=>Boolean(el.closest('[data-pet-capture-ui], #studyAssistant'))});
+    if(request!==serial)return;
+    image=shot;preview.width=shot.width;preview.height=shot.height;preview.getContext('2d').drawImage(shot,0,0);
+    preview.hidden=false;ask.hidden=false;hint.textContent='核对截图是否包含完整题干和图表，再点「开始解题」。';ask.focus();ask.scrollIntoView({block:'nearest'});
+   }catch(error){if(request===serial)hint.textContent=error.message||'无法截取题目，请重试。';}
+  });
+  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!overlay.hidden){e.preventDefault();e.stopImmediatePropagation();stop();}},true);
+  $('petCaptureCancel').onclick=stop;
+  // Cancel inference when the desktop pet dialog is closed.
+  $('assistantClose').addEventListener('click',()=>{if(!modal)tutor.reset();});
+  launch.addEventListener('click',()=>{if(!modal&&panel.hidden)tutor.reset();});
+ }
+ const api={start,bounds};
+ if(typeof module==='object'&&module.exports)module.exports=api;else root.ChapterLabPetCapture=api;
+})(globalThis);
