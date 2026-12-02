@@ -6,7 +6,7 @@ const {solve}=createRequire(import.meta.url)('../docs/pet-tutor.js');
 const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64');
 let forwarded=0,ready=false,hold=false,started,modelStopped;
 const modelPort=27311;
-const solution={approach:'先找两点，再计算斜率。',solution:'用斜率等于纵坐标变化量除以横坐标变化量。',knowledge:['直线斜率']};
+const solution={approach:'先找两点，再计算斜率。',solution:'(a) 斜率 = 12 ÷ 4 = 3。\n解释：(b) 直线的斜率恒定。',explanations:[{part:'(b)',english:'The gradient is constant because the graph is a straight line.',reason:'直线上的纵坐标与横坐标变化量之比恒定。'}],explanationNote:'',knowledge:['直线斜率']};
 const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(url,init)=>{
  forwarded++;
  assert.equal(url,'http://127.0.0.1:'+modelPort+'/v1/chat/completions');
@@ -15,8 +15,15 @@ const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(ur
  const request=JSON.parse(init.body);
  assert.equal(request.model,'chapter-lab-qwen');
  assert(!('tools' in request));
+ if(request.response_format.json_schema.name==='exam_explanations'){
+  assert.equal(request.messages[1].content,solution.solution);
+  assert.match(request.messages[0].content,/complete English answer.*Chinese rationale/);
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({explanations:solution.explanations})}}]});
+ }
  assert.equal(request.messages[1].content[1].image_url.url,jpeg);
  assert.match(request.messages[1].content[0].text,/Find the gradient/);
+ const instructions=request.messages[0].content;
+ assert.match(instructions,/单位换算.*带单位代入.*中间结果/);
  assert.deepEqual(request.response_format.json_schema.schema.required,['approach','solution','knowledge']);
  if(hold) {
   started();
@@ -33,7 +40,7 @@ const request=(data={image:jpeg,text:'Find the gradient.'},extra={})=>fetch(loca
 try{
  const check=await fetch(local+'/health',{headers:{Origin:SITE_ORIGIN}});
  assert.equal(check.headers.get('Access-Control-Allow-Origin'),SITE_ORIGIN);
- assert.deepEqual(await check.json(),{service:"chapter-lab-local-ai",ready:false,version:2});
+ assert.deepEqual(await check.json(),{service:"chapter-lab-local-ai",ready:false,version:3});
  assert.equal((await request()).status,503);
  ready=true;
  const preflight=await fetch(local+'/v1/solve',{method:'OPTIONS',headers:{Origin:SITE_ORIGIN,'Access-Control-Request-Method':'POST'}});
@@ -55,9 +62,12 @@ try{
  assert.deepEqual(result,solution);
  const legacy=await solve({image,fetcher:async()=>Response.json({solution:solution.solution,knowledge:solution.knowledge})});
  assert.equal(legacy.approach,'');
+ assert.deepEqual(legacy.explanations,[]);
+ const explainOnly=await solve({image,fetcher:async()=>Response.json({...solution,solution:''})});
+ assert.equal(explainOnly.explanations[0].english,solution.explanations[0].english);
  assert.equal(legacy.solution,solution.solution);
  await assert.rejects(solve({image,text:'Find the gradient.',fetcher:async()=>{throw TypeError('offline');}}),/连不上本机 AI/);
- assert.equal(forwarded,1);
+ assert.equal(forwarded,2);
 
  const modelStarted=new Promise(r=>started=r);
  const cancelled=new Promise(r=>modelStopped=r);

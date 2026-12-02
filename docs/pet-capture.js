@@ -33,7 +33,7 @@
    check.disabled=true;connection.textContent='正在连接本机 AI…';
    try{
     const status=await root.ChapterLabPetTutor.check();
-    connection.textContent=!status.ready?'已连接。模型正在加载，请稍候再试。':status.tutor?'本机解题搭档已就绪。':'已连接旧版，可以继续解题；打开新版启动器后可使用解题搭档。';
+    connection.textContent=!status.ready?'已连接。模型正在加载，请稍候再试。':status.tutor?'本机解题搭档已就绪。':'已连接旧版。请用新版启动器，启用计算题完整步骤和解释题中英双语。';
    }
    catch(error){connection.textContent=error.message;}
    finally{check.disabled=false;}

@@ -8,8 +8,8 @@
  async function check(){
   const response=await request('/health',{signal:AbortSignal.timeout(4500)});
   const status=response.ok?await response.json():null;
-  if(status?.service!=='chapter-lab-local-ai'||![1,2].includes(status.version))throw Error('本机 AI 助手版本不匹配，请使用新版启动器。');
-  return {ready:Boolean(status.ready),tutor:status.version===2};
+  if(status?.service!=='chapter-lab-local-ai'||![1,2,3].includes(status.version))throw Error('本机 AI 助手版本不匹配，请使用新版启动器。');
+  return {ready:Boolean(status.ready),tutor:status.version===3};
  }
  async function solve({image,text,signal,fetcher}){
   if(!image?.width||!image.height||typeof image.toDataURL!=='function')throw Error('请先框选并确认题目截图。');
@@ -24,8 +24,9 @@
   const output=await request('/v1/solve',{fetcher,signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:jpeg,text:String(text||'').slice(0,3500)})});
   let value;try{value=await output.json();}catch{throw Error('本机 AI 没有返回完整解析，请重试。');}
   if(!output.ok)throw Error(typeof value?.error==='string'?value.error:'本机 AI 暂时无法解题。');
-  if(typeof value?.solution!=='string'||!value.solution.trim()||!Array.isArray(value.knowledge)||!value.knowledge.every(item=>typeof item==='string'))throw Error('没有生成完整解析，请重新框选后重试。');
-  return {approach:typeof value.approach==='string'?value.approach.slice(0,1600):'',solution:value.solution.slice(0,12000),knowledge:value.knowledge.slice(0,8).map(x=>x.slice(0,600))};
+  const explanations=Array.isArray(value?.explanations)?value.explanations.filter(row=>typeof row?.part==='string'&&typeof row.english==='string'&&typeof row.reason==='string').slice(0,12):[];
+  if(typeof value?.solution!=='string'||(!value.solution.trim()&&!explanations.length)||!Array.isArray(value.knowledge)||!value.knowledge.every(item=>typeof item==='string'))throw Error('没有生成完整解析，请重新框选后重试。');
+  return {approach:typeof value.approach==='string'?value.approach.slice(0,1600):'',solution:value.solution.slice(0,12000),explanations,explanationNote:typeof value.explanationNote==='string'?value.explanationNote.slice(0,400):'',knowledge:value.knowledge.slice(0,8).map(x=>x.slice(0,600))};
  }
  function mount({button,panel,pet,bubble,result,cancel,getSelection}){
   let active;
@@ -46,7 +47,14 @@
     bubble.textContent='解题思路整理好了';
     const add=(tag,value)=>{const el=root.document.createElement(tag);el.textContent=value;result.append(el);return el;};
     if(answer.approach){add('h4','先看思路');add('p',answer.approach);}
-    add('h4','具体解法');add('p',answer.solution);add('h4','用到的知识点');
+    if(answer.solution){add('h4','完整解法与解析');add('p',answer.solution);}
+    for(const row of answer.explanations){
+     add('h4',row.part?'解释题 · '+row.part:'解释题');
+     add('strong','英文作答');add('p',row.english).lang='en';
+     add('strong','中文原因');add('p',row.reason).lang='zh-CN';
+    }
+    if(answer.explanationNote)add('p',answer.explanationNote);
+    add('h4','用到的知识点');
     if(answer.knowledge.length){const list=add('ul','');for(const item of answer.knowledge){const li=root.document.createElement('li');li.textContent=item;list.append(li);}}
     else add('p','题目信息不足时，请重新框选完整题干。');
     add('small','AI 解析仅供参考，请核对公式、图表和计算结果。');
