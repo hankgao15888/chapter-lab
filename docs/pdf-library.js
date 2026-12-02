@@ -427,6 +427,7 @@
   }
   function cancelRegion(){
    ++regionVersion;
+   tutor?.reset();
    const pointer=regionDrag?.pointerId;regionDrag=null;regionDraft=null;regionSegment=null;regionBounds=null;regionEditingId=null;
    if(pointer!==undefined&&$('#pdfPageFrame').hasPointerCapture?.(pointer))$('#pdfPageFrame').releasePointerCapture(pointer);
    $('#pdfRegionBox').hidden=true;$('#pdfRegionReview').hidden=true;$('#pdfQuestionEditor').classList.toggle('hidden',Boolean(stitchParts.length)||!current?.questions.some(q=>q.id===selectedId));$('#pdfCancelRegion').disabled=true;$('#pdfConfirmRegion').disabled=false;$('#pdfConfirmRegion').textContent='确认框选，建立题目';
@@ -454,7 +455,18 @@
    stitchParts=[];
    cancelRegion();
   }
+  const tutor=root.ChapterLabPetTutor?.mount({
+   button:$('#pdfAskPet'),panel:$('#pdfPetTutor'),pet:$('#pdfThinkingPet'),bubble:$('#pdfPetBubble'),
+   result:$('#pdfPetResult'),cancel:$('#pdfPetCancel'),getSelection(){
+    if(!current||!regionDraft||$('#pdfRegionReview').hidden)return null;
+    const preview=$('#pdfRegionPreview'),image=document.createElement('canvas');
+    image.width=preview.width;image.height=preview.height;
+    image.getContext('2d').drawImage(preview,0,0);
+    return {image,text:$('#pdfRegionText').value};
+   }
+  });
   function fillRegionReview(draft,buttonLabel,reason){
+   tutor?.reset();
    regionDraft=draft;
    $('#pdfConfirmRegion').textContent=buttonLabel;
    $('#pdfRegionLabel').value=draft.label;
@@ -568,6 +580,7 @@
    const handle=event.target?.closest?.('[data-region-handle]')?.dataset.regionHandle;
    const inside=event.target?.closest?.('#pdfRegionBox');
    const previous=regionBounds?{...regionBounds}:null,kind=previous&&(handle||inside)?handle||'move':'draw';
+   tutor?.reset();
    if(kind==='draw'){const editing=regionEditingId;cancelRegion();regionEditingId=editing;}else{++regionVersion;regionDraft=null;regionSegment=null;updateStitchControls();$('#pdfRegionReview').hidden=true;$('#pdfConfirmRegion').disabled=true;}
    regionDrag={kind,original:previous,start,end:start,page:pageNumber,pointerId:event.pointerId};$('#pdfPageFrame').setPointerCapture?.(event.pointerId);$('#pdfCancelRegion').disabled=false;
   };
