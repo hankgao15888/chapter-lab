@@ -6,7 +6,7 @@ const {solve}=createRequire(import.meta.url)('../docs/pet-tutor.js');
 const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64');
 let forwarded=0,ready=false,holdAt,omitEnglish=false,started,modelStopped;
 const modelPort=27311;
-const reason='b) 解释为什么斜率恒定。\n直线上的纵坐标与横坐标变化量之比恒定。';
+const reason='b) 解释为什么斜率恒定。\n(1) 取直线上两点。\n(2) 直线上的纵坐标与横坐标变化量之比恒定。';
 const solution={approach:'先找两点，再计算斜率。',solution:'(a) 斜率 = 12 ÷ 4 = 3。\n'+reason,explanations:[{part:'(b)',english:'The gradient is constant because the graph is a straight line.',reason}],explanationNote:'',knowledge:['直线斜率']};
 const event=(content,finish_reason=null)=>'data: '+JSON.stringify({choices:[{delta:{content},finish_reason}]})+'\n\n';
 assert.deepEqual(explanationParts('解释\n合力为零，所以速度不变。'),[

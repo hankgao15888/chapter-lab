@@ -75,12 +75,13 @@ export function explanationParts(solution){
  for(const line of solution.split(/\r?\n/)){
   const heading=line.trim().replace(/^#{1,6}\s+|^\*\*/,'').replace(/\*\*$/,'');
   const label=heading.match(partHeading);
-  const explanation=(label?heading.slice(label[0].length):heading).match(explanationHeading);
+  const title=label?heading.slice(label[0].length):heading;
+  const explanation=title.match(explanationHeading);
   if(explanation){
    const part=label?.[1]||heading.slice(explanation[0].length).replace(/^[：:\s]+/,'').match(partHeading)?.[1];
    current={part:part?(part.startsWith('(')||part.startsWith('（')?part.replaceAll('（','(').replaceAll('）',')'):'('+part.slice(0,-1)+')'):'',lines:[line]};
    parts.push(current);
-  }else if(label&&(label[1].startsWith('(')||label[1].startsWith('（')||/^[a-z]/i.test(label[1]))){
+  }else if(label&&(/[a-z]/i.test(label[1])||/^(?:计算|求出|证明|画出|(?:calculate|determine|find|prove|sketch)\b)/i.test(title))){
    current=undefined;
   }else if(current){
    current.lines.push(line);
