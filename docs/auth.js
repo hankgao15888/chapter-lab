@@ -16,7 +16,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
-  const VERSION = '1.31.0';
+  const VERSION = '1.31.1';
   const ACCOUNTS_KEY = 'chapterlab-device-accounts-v1';
   const SESSION_KEY = 'chapterlab-student-session-v1';
   const ACCESS_CACHE_KEY = 'chapterlab-access-controls-v1';
@@ -43,6 +43,9 @@
     'file-sync-core.js',
     'file-sync-folder.js',
     'file-sync.js',
+    'vendor/katex/katex.min.js',
+    'vendor/katex/mhchem.min.js',
+    'pet-math.js',
     'pet-tutor.js',
     'vendor/html2canvas/html2canvas.min.js',
     'pet-capture.js',

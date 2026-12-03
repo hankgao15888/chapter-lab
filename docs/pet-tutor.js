@@ -106,17 +106,23 @@
   catch(e){onError(e.message);}
   finally{action='';renderViews();schedule();}
  }
+ function answerText(element,value){
+  if(root.ChapterLabPetMath)root.ChapterLabPetMath.render(element,value);
+  else element.textContent=value;
+  return element;
+ }
  function paintAnswer(answer,add){
-  if(answer.approach){add('h4','先看思路');add('p',answer.approach);}
-  if(answer.solution){add('h4',answer.solutionNote?'已有解题步骤':'完整解法与解析');add('p',answer.solution);}
+  const mathParagraph=value=>answerText(add('p',''),value);
+  if(answer.approach){add('h4','先看思路');mathParagraph(answer.approach);}
+  if(answer.solution){add('h4',answer.solutionNote?'已有解题步骤':'完整解法与解析');mathParagraph(answer.solution);}
   if(answer.solutionNote)add('p',answer.solutionNote);
   for(const row of answer.explanations){
    add('h4',row.part?'解释题 · '+row.part:'解释题');
-   add('strong','英文作答');add('p',row.english).lang='en';
-   add('strong','中文原因');add('p',row.reason).lang='zh-CN';
+   add('strong','英文作答');mathParagraph(row.english).lang='en';
+   add('strong','中文原因');mathParagraph(row.reason).lang='zh-CN';
   }
   if(answer.explanationNote)add('p',answer.explanationNote);
-  if(answer.knowledge.length){add('h4','用到的知识点');const list=add('ul','');for(const item of answer.knowledge){const li=root.document.createElement('li');li.textContent=item;list.append(li);}}
+  if(answer.knowledge.length){add('h4','用到的知识点');const list=add('ul','');for(const item of answer.knowledge){const li=root.document.createElement('li');list.append(answerText(li,item));}}
   else if(!answer.solutionNote)add('p','题目信息不足时，请重新框选完整题干。');
   add('small','AI 解析仅供参考，请核对公式、图表和计算结果。');
  }
