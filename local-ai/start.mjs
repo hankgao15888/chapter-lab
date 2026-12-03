@@ -19,7 +19,7 @@ const key=randomBytes(32).toString('hex');
 let ready=false;
 const bridge=createBridge({solve:llamaSolver({port,key}),ready:()=>ready});
 await new Promise((ok,fail)=>{bridge.once('error',fail);bridge.listen(PORT,'127.0.0.1',ok);});
-const args=['-m',model,'--mmproj',vision,'--no-mmproj-offload','--host','127.0.0.1','--port',String(port),'--api-key',key,'--no-webui','--log-disable','--alias','chapter-lab-qwen','--ctx-size','4096','--parallel','1','--threads',String(Math.max(1,Math.min(6,availableParallelism()-1))),'-ngl','0'];
+const args=['-m',model,'--mmproj',vision,'--no-mmproj-offload','--host','127.0.0.1','--port',String(port),'--api-key',key,'--no-webui','--log-disable','--alias','chapter-lab-qwen','--ctx-size','4096','--parallel','1','--threads',String(Math.max(1,Math.min(6,availableParallelism()-1))),'--dry-multiplier','0.65','--dry-allowed-length','5','--dry-penalty-last-n','768','-ngl','0'];
 let child,done=false;
 function stop(code=0){
  if(done)return;done=true;
@@ -39,7 +39,7 @@ try{
   try{
    const response=await fetch('http://127.0.0.1:'+port+'/v1/models',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(2500)});
    if(response.ok&&(await response.json()).data?.some(entry=>entry.id==='chapter-lab-qwen')){
-    console.log('READY: open https://hankgao15888.github.io/chapter-lab/?v=1.30.6 and click the study pet.');
+    console.log('READY: open https://hankgao15888.github.io/chapter-lab/?v=1.30.7 and click the study pet.');
     ready=true;break;
    }
   }catch{}

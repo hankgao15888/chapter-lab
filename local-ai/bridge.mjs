@@ -38,6 +38,13 @@ function recoverWorking(raw){
  const unique=[...new Set(items)];
  return {answer:{approach:'',solution,knowledge:unique.slice(0,4)},inlineComplete:unique.length>=4||(items.length>=3&&unique.length<items.length)};
 }
+function repeatedTail(solution){
+ const lines=[...solution.matchAll(/\S[^\r\n]*/g)].filter(line=>line[0].trim().length>=18);
+ if(lines.length<6)return null;
+ const tail=lines.slice(-3);
+ const earlier=new Set(lines.slice(0,-3).map(line=>line[0].trim()));
+ return tail.every(line=>earlier.has(line[0].trim()))?solution.slice(0,tail[0].index).trim():null;
+}
 async function readWorkedSolution(body,signal){
  let raw='',pending='',finishReason,nextCheck=0;
  try{
@@ -52,10 +59,12 @@ async function readWorkedSolution(body,signal){
     const choice=JSON.parse(event).choices?.[0];
     raw+=choice?.delta?.content??'';
     if(choice?.finish_reason)finishReason=choice.finish_reason;
-    if(!finishReason&&raw.length>=nextCheck&&raw.includes('知识')){
-     nextCheck=raw.length+32;
+    if(!finishReason&&raw.length>=nextCheck){
+     nextCheck=raw.length+48;
      const recovered=recoverWorking(raw);
      if(recovered?.inlineComplete)return recovered.answer;
+     const working=recovered&&repeatedTail(recovered.answer.solution);
+     if(working)return {...recovered.answer,solution:working,solutionNote:'模型开始重复说明，已保留前面的解题步骤。'};
     }
    }
   }
@@ -76,6 +85,10 @@ export function explanationParts(solution){
   const heading=line.trim().replace(/^#{1,6}\s+|^\*\*/,'').replace(/\*\*$/,'');
   const label=heading.match(partHeading);
   const title=label?heading.slice(label[0].length):heading;
+  if(current&&/[a-z]/i.test(current.part)&&label&&/^[（(]?\d{1,3}[）).、]$/.test(label[1])){
+   current.lines.push(line);
+   continue;
+  }
   const explanation=title.match(explanationHeading);
   if(explanation){
    const part=label?.[1]||heading.slice(explanation[0].length).replace(/^[：:\s]+/,'').match(partHeading)?.[1];
