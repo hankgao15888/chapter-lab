@@ -81,7 +81,7 @@ const request=(data={image:jpeg,text:'Find the gradient.'},extra={})=>fetch(loca
 try{
  const check=await fetch(local+'/health',{headers:{Origin:SITE_ORIGIN}});
  assert.equal(check.headers.get('Access-Control-Allow-Origin'),SITE_ORIGIN);
- assert.deepEqual(await check.json(),{service:"chapter-lab-local-ai",ready:false,version:3});
+ assert.deepEqual(await check.json(),{service:"chapter-lab-local-ai",ready:false,version:4});
  assert.equal((await request()).status,503);
  ready=true;
  const preflight=await fetch(local+'/v1/solve',{method:'OPTIONS',headers:{Origin:SITE_ORIGIN,'Access-Control-Request-Method':'POST'}});

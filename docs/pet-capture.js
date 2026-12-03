@@ -10,11 +10,11 @@
   const composer=$('petCaptureComposer'),capture=$('petCaptureStart'),preview=$('petCapturePreview'),ask=$('petCaptureAsk'),hint=$('petCaptureHint'),overlay=$('petCaptureOverlay'),box=$('petCaptureBox');
   const panel=$('assistantPanel'),launch=$('assistantLaunch');
   let image=null,drag=null,source=null,modal=null,serial=0;
-  const tutor=root.ChapterLabPetTutor.mount({button:ask,panel:$('petCaptureTutor'),pet:$('petCaptureAnimal'),bubble:$('petCaptureBubble'),result:$('petCaptureResult'),cancel:$('petCaptureStop'),getSelection:()=>image?{image,text:''}:null});
+  const tutor=root.ChapterLabPetTutor.mount({button:ask,panel:$('petCaptureTutor'),pet:$('petCaptureAnimal'),bubble:$('petCaptureBubble'),result:$('petCaptureResult'),cancel:$('petCaptureStop'),follow:true,getSelection:()=>image?{image,text:''}:null});
   const point=e=>({x:e.clientX,y:e.clientY});
   function openSelection(dialog=null){
    if(!overlay.hidden)return;
-   ++serial;tutor.reset();image=null;preview.hidden=true;ask.hidden=true;drag=null;
+   ++serial;image=null;preview.hidden=true;ask.hidden=true;drag=null;
    modal=dialog;source=dialog||doc.body;
    if(dialog){dialog.append(composer,overlay);composer.classList.add('pet-capture-modal');}
    composer.hidden=true;
@@ -33,7 +33,7 @@
    check.disabled=true;connection.textContent='正在连接本机 AI…';
    try{
     const status=await root.ChapterLabPetTutor.check();
-    connection.textContent=!status.ready?'已连接。模型正在加载，请稍候再试。':status.tutor?'本机解题搭档已就绪。':'已连接旧版。请用新版启动器，启用计算题完整步骤和解释题中英双语。';
+    connection.textContent=!status.ready?'已连接。模型正在加载，请稍候再试。':status.background?'本机解题搭档已就绪，支持后台解题。':'已连接旧版。请用新版启动器启用后台解题。';
    }
    catch(error){connection.textContent=error.message;}
    finally{check.disabled=false;}
@@ -41,9 +41,9 @@
   for(const id of ['pdfViewerDialog','assistantQuestionDialog']){
    const dialog=$(id),entry=dialog.querySelector('[data-pet-capture-entry]');
    entry.onclick=()=>openSelection(dialog);
-   dialog.addEventListener('close',()=>{if(modal!==dialog)return;stop();tutor.reset();image=null;preview.hidden=true;ask.hidden=true;panel.querySelector('.assistant-heading').after(composer);doc.body.append(overlay);composer.classList.remove('pet-capture-modal');modal=null;});
+   dialog.addEventListener('close',()=>{if(modal!==dialog)return;stop();image=null;preview.hidden=true;ask.hidden=true;panel.querySelector('.assistant-heading').after(composer);doc.body.append(overlay);composer.classList.remove('pet-capture-modal');modal=null;});
   }
-  $('petCaptureDismiss').onclick=()=>{++serial;tutor.reset();image=null;preview.hidden=true;ask.hidden=true;composer.hidden=Boolean(modal);hint.textContent='框选一道题，桌宠会给出解法和知识点。';};
+  $('petCaptureDismiss').onclick=()=>{++serial;image=null;preview.hidden=true;ask.hidden=true;composer.hidden=Boolean(modal);hint.textContent='框选一道题，桌宠会给出解法和知识点。';};
   function draw(rect){Object.assign(box.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});box.hidden=false;}
   overlay.addEventListener('pointerdown',e=>{
    if(e.button!==0||e.target.closest('button')||drag)return;
@@ -71,9 +71,7 @@
   });
   root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!overlay.hidden){e.preventDefault();e.stopImmediatePropagation();stop();}},true);
   $('petCaptureCancel').onclick=stop;
-  // Cancel inference when the desktop pet dialog is closed.
-  $('assistantClose').addEventListener('click',()=>{if(!modal)tutor.reset();});
-  launch.addEventListener('click',()=>{if(!modal&&panel.hidden)tutor.reset();});
+  launch.addEventListener('click',tutor.refresh);
  }
  const api={start,bounds};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ChapterLabPetCapture=api;
