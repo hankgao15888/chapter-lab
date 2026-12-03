@@ -8,6 +8,7 @@ let forwarded=0,ready=false,holdAt,omitEnglish=false,started,modelStopped;
 const modelPort=27311;
 const reason='b) 解释为什么斜率恒定。\n直线上的纵坐标与横坐标变化量之比恒定。';
 const solution={approach:'先找两点，再计算斜率。',solution:'(a) 斜率 = 12 ÷ 4 = 3。\n'+reason,explanations:[{part:'(b)',english:'The gradient is constant because the graph is a straight line.',reason}],explanationNote:'',knowledge:['直线斜率']};
+const event=(content,finish_reason=null)=>'data: '+JSON.stringify({choices:[{delta:{content},finish_reason}]})+'\n\n';
 assert.deepEqual(explanationParts('解释\n合力为零，所以速度不变。'),[
  {part:'',text:'解释\n合力为零，所以速度不变。'}
 ]);
@@ -32,16 +33,36 @@ const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(ur
   await new Promise((_,reject)=>init.signal.addEventListener('abort',()=>{modelStopped?.();reject(init.signal.reason);},{once:true}));
  }
  if(!request.response_format){
+  assert.equal(request.stream,false);
   assert.equal(request.messages[1].content,reason);
   assert.match(request.messages[0].content,/complete answer.*in English/);
   return Response.json({choices:[{finish_reason:'stop',message:{content:omitEnglish?'英文未生成':solution.explanations[0].english}}]});
  }
+ assert.equal(request.stream,true);
  assert.equal(request.messages[1].content[1].image_url.url,jpeg);
  assert.match(request.messages[1].content[0].text,/Find the gradient/);
  const instructions=request.messages[0].content;
  assert.match(instructions,/单位换算.*带单位代入.*中间结果/);
- assert.deepEqual(request.response_format.json_schema.schema.required,['approach','solution','knowledge']);
- return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(solution)}}]});
+ assert.deepEqual(request.response_format.json_schema.schema.required,['solution','knowledge','approach']);
+ if(holdAt==='partial'){
+  const fragment='{"solution":"(a) 斜率 = 12 ÷ 4 = 3。\\n(b) 未完成';
+  return new Response(new ReadableStream({start(controller){
+   controller.enqueue(new TextEncoder().encode(event(fragment)));
+   init.signal.addEventListener('abort',()=>controller.error(init.signal.reason),{once:true});
+  }}));
+ }
+ if(holdAt==='repeating'){
+  const fragment=JSON.stringify({solution:solution.solution+'\n知识：\n- 直线的斜率\n- 坐标变化量\n- 直线的斜率\n'}).slice(0,-2);
+  return new Response(new ReadableStream({start(controller){
+   controller.enqueue(new TextEncoder().encode(event(fragment)));
+  }}));
+ }
+ const content=JSON.stringify({solution:solution.solution,knowledge:solution.knowledge,approach:solution.approach});
+ const stream=new TextEncoder().encode(event(content.slice(0,18))+event(content.slice(18))+event('','stop')+'data: [DONE]\n\n');
+ return new Response(new ReadableStream({start(controller){
+  for(let offset=0;offset<stream.length;offset+=9)controller.enqueue(stream.slice(offset,offset+9));
+  controller.close();
+ }}));
 }});
 const bridge=createBridge({solve:run,ready:()=>ready,port:0,timeoutMs:500});
 bridge.listen(0,'127.0.0.1');
@@ -98,6 +119,16 @@ try{
  const solutionTimedOut=await request();
  assert.equal(solutionTimedOut.status,504);
  assert.match((await solutionTimedOut.json()).error,/限时内未完成解法/);
+ holdAt='partial';
+ const recovered=await request();
+ assert.equal(recovered.status,200);
+ const recoveredAnswer=await recovered.json();
+ assert.equal(recoveredAnswer.solution,'(a) 斜率 = 12 ÷ 4 = 3。');
+ assert.match(recoveredAnswer.solutionNote,/只生成了部分解析/);
+ holdAt='repeating';
+ const repeated=await request();
+ assert.equal(repeated.status,200);
+ assert.deepEqual(await repeated.json(),{...solution,approach:'',knowledge:['直线的斜率','坐标变化量']});
  holdAt=undefined;
  assert.equal((await request()).status,200);
 

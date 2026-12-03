@@ -26,7 +26,9 @@
   if(!output.ok)throw Error(typeof value?.error==='string'?value.error:'本机 AI 暂时无法解题。');
   const explanations=Array.isArray(value?.explanations)?value.explanations.filter(row=>typeof row?.part==='string'&&typeof row.english==='string'&&typeof row.reason==='string').slice(0,12):[];
   if(typeof value?.solution!=='string'||(!value.solution.trim()&&!explanations.length)||!Array.isArray(value.knowledge)||!value.knowledge.every(item=>typeof item==='string'))throw Error('没有生成完整解析，请重新框选后重试。');
-  return {approach:typeof value.approach==='string'?value.approach.slice(0,1600):'',solution:value.solution.slice(0,12000),explanations,explanationNote:typeof value.explanationNote==='string'?value.explanationNote.slice(0,400):'',knowledge:value.knowledge.slice(0,8).map(x=>x.slice(0,600))};
+  const answer={approach:typeof value.approach==='string'?value.approach.slice(0,1600):'',solution:value.solution.slice(0,12000),explanations,explanationNote:typeof value.explanationNote==='string'?value.explanationNote.slice(0,400):'',knowledge:value.knowledge.slice(0,8).map(x=>x.slice(0,600))};
+  if(typeof value.solutionNote==='string'&&value.solutionNote.trim())answer.solutionNote=value.solutionNote.slice(0,400);
+  return answer;
  }
  function mount({button,panel,pet,bubble,result,cancel,getSelection}){
   let active;
@@ -44,19 +46,19 @@
    try{
     const answer=await solve({...selection,signal:controller.signal});
     if(active!==controller)return;
-    bubble.textContent='解题思路整理好了';
+    bubble.textContent=answer.solutionNote?'已保留完成的解题步骤':'解题思路整理好了';
     const add=(tag,value)=>{const el=root.document.createElement(tag);el.textContent=value;result.append(el);return el;};
     if(answer.approach){add('h4','先看思路');add('p',answer.approach);}
-    if(answer.solution){add('h4','完整解法与解析');add('p',answer.solution);}
+    if(answer.solution){add('h4',answer.solutionNote?'已有解题步骤':'完整解法与解析');add('p',answer.solution);}
+    if(answer.solutionNote)add('p',answer.solutionNote);
     for(const row of answer.explanations){
      add('h4',row.part?'解释题 · '+row.part:'解释题');
      add('strong','英文作答');add('p',row.english).lang='en';
      add('strong','中文原因');add('p',row.reason).lang='zh-CN';
     }
     if(answer.explanationNote)add('p',answer.explanationNote);
-    add('h4','用到的知识点');
-    if(answer.knowledge.length){const list=add('ul','');for(const item of answer.knowledge){const li=root.document.createElement('li');li.textContent=item;list.append(li);}}
-    else add('p','题目信息不足时，请重新框选完整题干。');
+    if(answer.knowledge.length){add('h4','用到的知识点');const list=add('ul','');for(const item of answer.knowledge){const li=root.document.createElement('li');li.textContent=item;list.append(li);}}
+    else if(!answer.solutionNote)add('p','题目信息不足时，请重新框选完整题干。');
     add('small','AI 解析仅供参考，请核对公式、图表和计算结果。');
    }catch(error){
     if(active!==controller)return;
