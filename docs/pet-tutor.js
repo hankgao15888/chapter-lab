@@ -39,6 +39,7 @@
   return readAnswer(await readResponse(await request('/v1/solve',{fetcher,signal,method:'POST',headers:{'Content-Type':'application/json'},body:encodeQuestion(selection)})));
  }
  const taskIdPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+ const oldLengthError=error=>/解析超过长度上限|解析超出本地模型的输出长度/.test(error);
  function createTaskClient({key,storage,fetcher,transport,makeId=()=>root.crypto.randomUUID()}){
   let inMemoryId;
   function getId(){
@@ -59,7 +60,7 @@
    }
    const task=await readResponse(response);
    if(task.status==='done')return {status:task.status,answer:readAnswer(task.answer)};
-   if(task.status==='failed'&&typeof task.error==='string')return {status:task.status,error:task.error};
+   if(task.status==='failed'&&typeof task.error==='string')return {status:task.status,error:task.error,...(oldLengthError(task.error)&&{oldLengthResult:true})};
    if(task.status==='running'||task.status==='cancelled')return {status:task.status};
    throw Error('本机 AI 返回的任务状态无法识别。');
   }
@@ -192,7 +193,7 @@
     paintAnswer(task.answer,add);
    }else if(task?.status==='cancelled')bubble.textContent='已取消解题任务';
    else bubble.textContent='暂时无法完成解析';
-   if(task?.status==='failed'&&!action)add('p',task.error);
+   if(task?.status==='failed'&&!action)add('p',task.oldLengthResult?'这是此前提交的结果。请重新框选并开始解题，新任务会使用自动续写。':task.error);
    if(connection)add('p',connection);
    if(notice)add('p',notice);
   }

@@ -33,6 +33,16 @@ assert.equal(rounds,2);
 const kept=await solveQuestion({image:jpeg,tier:'deep'},{AI:{async run(){return {choices:[{message:{content:'{"solution":'+JSON.stringify(initialWorking)},finish_reason:'length'}]};}}},{reserveContinuation:async()=>false});
 assert.equal(kept.solution,initialWorking);
 assert.match(kept.solutionNote,/剩余额度不足/);
+let silentCalls=0;
+const recoveredSilent=await solveQuestion({image:jpeg,tier:'deep'},{AI:{async run(_,options){
+ silentCalls++;
+ assert.equal(options.chat_template_kwargs.enable_thinking,false);
+ if(silentCalls===1)return {choices:[{message:{content:null},finish_reason:'length'}]};
+ assert.equal(options.max_completion_tokens,2600);
+ return {choices:[{message:{content:JSON.stringify(providerAnswer)},finish_reason:'stop'}]};
+}}},{reserveContinuation:async moreRoom=>{assert.equal(moreRoom,true);return true;}});
+assert.equal(recoveredSilent.solution,providerAnswer.solution);
+assert.equal(silentCalls,2);
 const entries=new Map();let armed=null,chain=Promise.resolve(),now=Date.now(),modelCalls=0;
 const storage={
  async get(key){return structuredClone(entries.get(key));},
@@ -43,20 +53,20 @@ const storage={
  async getAlarm(){return armed;},
  transaction(fn){const result=chain.then(()=>fn(storage));chain=result.catch(()=>{});return result;}
 };
-const env={AI_PER_STUDENT:'4',AI_DEEP_PER_STUDENT:'1',AI_DAILY_BUDGET:'890',AI:{async run(model,request){
+const env={AI_PER_STUDENT:'4',AI_DEEP_PER_STUDENT:'1',AI_DAILY_BUDGET:'1050',AI:{async run(model,request){
  modelCalls++;
  assert(!JSON.stringify(request).includes(password));
  if(model===modelByTier.standard){
   assert.equal(request.messages[1].content[0].image_url.url,jpeg);
   assert.match(request.messages[0].content,/中间运算/);
-  assert.equal(request.max_tokens,1100);
+  assert.equal(request.max_tokens,1300);
   assert.deepEqual(request.guided_json.required,['solution','approach','knowledge','explanations']);
   return {response:providerAnswer};
  }
  assert.equal(model,modelByTier.deep);
  assert.equal(request.messages[1].content[0].image_url.url,jpeg);
- assert.equal(request.reasoning_effort,'low');
- assert.equal(request.max_completion_tokens,1500);
+ assert.equal(request.chat_template_kwargs.enable_thinking,false);
+ assert.equal(request.max_completion_tokens,2000);
  return {choices:[{message:{content:JSON.stringify(providerAnswer)},finish_reason:'stop'}]};
 }}};
 const desk=new AIDesk({storage},env,{now:()=>now,fetcher:async(url)=>{
