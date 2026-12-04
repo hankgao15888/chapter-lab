@@ -246,6 +246,7 @@
     }
     $('#pdfDownloadCrop').disabled=!showCrop;
     updateReaderView();
+    root.ChapterLabZoom?.refit(showCrop?$('#pdfCropView'):$('#pdfOriginalView'));
     const pageStatus='第 '+pageNumber+' / '+current.pageCount+' 页';
     $('#pdfPageStatus').textContent=(viewingOriginal?'原试卷 · ':'')+pageStatus+(part?' · '+question.label:'');
    }catch(error){if(version===renderVersion&&error.name!=='RenderingCancelledException')$('#pdfPageStatus').textContent='页面读取失败，请重试切换页码。';}

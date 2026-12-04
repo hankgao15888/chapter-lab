@@ -45,7 +45,11 @@
   pan.onclick=()=>{if(!drag)setPan(!panning);};
   tools.addEventListener('click',event=>{
    const step=event.target.closest('[data-capture-zoom]')?.dataset.captureZoom;
-   if(step&&!drag){root.ChapterLabZoom.update(zoomGroup,step);setPan(true);}
+   if(step&&!drag){
+    const whole=step==='whole';
+    root.ChapterLabZoom.update(zoomGroup,step,{move:whole,bottom:whole?pan.closest('.pet-capture-guide').getBoundingClientRect().top:undefined});
+    setPan(!whole);
+   }
   });
   doc.addEventListener('click',event=>{
    const button=event.target.closest('[data-pet-zoom-capture]');

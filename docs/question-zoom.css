@@ -1,11 +1,11 @@
-[data-question-zoom]{min-width:0;max-width:100%;--cl-zoom:100%}
+[data-question-zoom]{min-width:0;max-width:100%;--cl-zoom:100%;scroll-margin-top:8px}
 .question-zoom-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:4px 0;margin:0 0 5px}
 .question-zoom-tools .quiet{padding:6px 9px;min-height:34px}
 .question-zoom-tools .quiet:disabled{opacity:.45;cursor:default}
 .question-zoom-tools output{min-width:3.1em;text-align:center;font-size:12px;font-variant-numeric:tabular-nums}
 .question-zoom-tools [aria-pressed="true"]{background:var(--green);color:white}
 [data-zoom-viewport]{min-width:0;max-width:100%;overflow:auto;touch-action:pan-x pan-y}
-[data-zoom-surface]{box-sizing:border-box;width:var(--cl-zoom)!important;max-width:none!important;margin-inline:auto}
+[data-zoom-surface]{display:flow-root;box-sizing:border-box;width:var(--cl-zoom)!important;max-width:none!important;margin-inline:auto}
 [data-zoom-surface] img,[data-zoom-surface] canvas.pdf-answer-preview,[data-zoom-surface] #pdfCropCanvas{max-width:100%!important;width:100%!important;height:auto}
 #pdfCanvas{width:100%;max-width:none}
 #pdfViewerDialog .question-zoom-tools,#pdfAnswerDialog .question-zoom-tools{padding-inline:7px}

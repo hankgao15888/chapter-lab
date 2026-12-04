@@ -66,6 +66,7 @@
     previewCanvas.getContext('2d').drawImage(canvas,0,0);
     previewCanvas.hidden=false;
     $('#pdfAnswerZoom').hidden=false;
+    root.ChapterLabZoom?.refit($('#pdfAnswerZoom'));
     notice.textContent='';
     return true;
    }catch(error){
