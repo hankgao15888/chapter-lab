@@ -1,2 +1,2 @@
-// Set to the deployed HTTPS service origin to enable the cloud tutor.
-globalThis.ChapterLabCloudAIEndpoint='';
+// Verified Chapter Lab Workers AI service.
+globalThis.ChapterLabCloudAIEndpoint='https://chapter-lab-cloud-ai.gaohangao5.workers.dev';

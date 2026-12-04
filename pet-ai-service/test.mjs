@@ -28,14 +28,15 @@ const storage={
  async getAlarm(){return armed;},
  transaction(fn){const result=chain.then(()=>fn(storage));chain=result.catch(()=>{});return result;}
 };
-const env={AI_PER_STUDENT:'4',AI_DEEP_PER_STUDENT:'1',AI_DAILY_BUDGET:'820',AI:{async run(model,request){
+const env={AI_PER_STUDENT:'4',AI_DEEP_PER_STUDENT:'1',AI_DAILY_BUDGET:'890',AI:{async run(model,request){
  modelCalls++;
  assert(!JSON.stringify(request).includes(password));
  if(model===modelByTier.standard){
-  assert.equal(request.image,jpeg.slice(23));
-  assert.match(request.prompt,/中间运算/);
+  assert.equal(request.messages[1].content[0].image_url.url,jpeg);
+  assert.match(request.messages[0].content,/中间运算/);
   assert.equal(request.max_tokens,1100);
-  return {response:JSON.stringify(providerAnswer)};
+  assert.deepEqual(request.guided_json.required,['solution','approach','knowledge','explanations']);
+  return {response:providerAnswer};
  }
  assert.equal(model,modelByTier.deep);
  assert.equal(request.messages[1].content[0].image_url.url,jpeg);

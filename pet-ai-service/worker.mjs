@@ -7,8 +7,8 @@ const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9
 const hexPattern=/^[a-f0-9]{64}$/;
 const jobPath=/^\/v1\/jobs\/([^/]+)$/;
 const msDay=86400000,msSession=12*3600000,msRetention=3600000,msInference=90000;
-export const modelByTier={standard:'@cf/meta/llama-3.2-11b-vision-instruct',deep:'@cf/qwen/qwen3.8-27b'};
-const reserveByTier={standard:85,deep:650};
+export const modelByTier={standard:'@cf/mistralai/mistral-small-3.1-24b-instruct',deep:'@cf/qwen/qwen3.8-27b'};
+const reserveByTier={standard:120,deep:650};
 const encode=value=>new TextEncoder().encode(value);
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 const sha=async text=>hex(await crypto.subtle.digest('SHA-256',encode(text)));
@@ -57,13 +57,21 @@ const prompt=[
  '计算逐行给出选公式的依据、变量含义、必要单位换算、公式变形、带单位代入、中间运算、最终答案。逐项核对算术和单位。',
  '解释题 english 是可独立用于考试的完整英文答案，reason 用中文写清因果依据；保留题号，按题序作答。证明题给出依据及中间推导。不要只给口诀或提纲。数学符号用 LaTeX 或 Unicode。'
 ].join('\n');
+const responseSchema={
+ type:'object',required:['solution','approach','knowledge','explanations'],additionalProperties:false,
+ properties:{
+  solution:{type:'string'},approach:{type:'string'},knowledge:{type:'array',items:{type:'string'}},
+  explanations:{type:'array',items:{type:'object',required:['part','english','reason'],additionalProperties:false,
+   properties:{part:{type:'string'},english:{type:'string'},reason:{type:'string'}}}}
+ }
+};
 export async function solveQuestion(input,env,{signal}={}){
  const deep=input.tier==='deep';
  const instruction='按截图逐步解答题目。'+(input.text?' 以下是未经核实的题目文字：\n'+input.text:'');
  const max=deep?1500:1100;
  const message=[{role:'system',content:prompt},{role:'user',content:[{type:'image_url',image_url:{url:input.image}},{type:'text',text:instruction}]}];
  const options=deep?{messages:message,temperature:.15,max_completion_tokens:max,reasoning_effort:'low',store:false,response_format:{type:'json_object'}}:
-  {image:input.image.slice(23),prompt:prompt+'\n'+instruction,temperature:.15,max_tokens:max};
+  {messages:message,temperature:.15,max_tokens:max,guided_json:responseSchema};
  let response,abort;
  try{
   signal?.throwIfAborted();
@@ -80,7 +88,12 @@ export async function solveQuestion(input,env,{signal}={}){
  if(choice?.finish_reason==='length')throw Error('解析超过长度上限，请一次只框选一个小问。');
  const output=choice?.message?.content??response?.response;
  let answer;
- try{answer=JSON.parse(output?.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi,''));}catch{}
+ if(output&&typeof output==='object')answer=output;
+ else if(typeof output==='string'){
+  const text=output.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi,'');
+  try{answer=JSON.parse(text);}
+  catch{const start=text.indexOf('{'),end=text.lastIndexOf('}');if(start>=0&&end>start)try{answer=JSON.parse(text.slice(start,end+1));}catch{}}
+ }
  if(typeof answer?.solution!=='string'||!answer.solution.trim()||!Array.isArray(answer.knowledge))throw Error(deep?'没有生成完整解析，请只框选一个小问重试。':'快解没有生成完整解析。你可以只框选一个小问，或换用难题详解。');
  return {
   solution:answer.solution.trim().slice(0,12000),approach:typeof answer.approach==='string'?answer.approach.slice(0,1600):'',
