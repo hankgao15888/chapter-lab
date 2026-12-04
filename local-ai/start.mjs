@@ -39,7 +39,7 @@ try{
   try{
    const response=await fetch('http://127.0.0.1:'+port+'/v1/models',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(2500)});
    if(response.ok&&(await response.json()).data?.some(entry=>entry.id==='chapter-lab-qwen')){
-    console.log('READY: open https://hankgao15888.github.io/chapter-lab/?v=1.31.3 and click the study pet.');
+    console.log('READY: open https://hankgao15888.github.io/chapter-lab/?v=1.32.4 and click the study pet.');
     ready=true;break;
    }
   }catch{}

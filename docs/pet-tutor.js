@@ -29,9 +29,9 @@
   return value;
  }
  function readAnswer(value){
-  const explanations=Array.isArray(value?.explanations)?value.explanations.filter(row=>typeof row?.part==='string'&&typeof row.english==='string'&&typeof row.reason==='string').slice(0,12):[];
+  const explanations=Array.isArray(value?.explanations)?value.explanations.filter(row=>typeof row?.part==='string'&&typeof row.english==='string'&&typeof row.reason==='string'):[];
   if(typeof value?.solution!=='string'||(!value.solution.trim()&&!explanations.length)||!Array.isArray(value.knowledge)||!value.knowledge.every(item=>typeof item==='string'))throw Error('没有生成完整解析，请重新框选后重试。');
-  const answer={approach:typeof value.approach==='string'?value.approach.slice(0,1600):'',solution:value.solution.slice(0,12000),explanations,explanationNote:typeof value.explanationNote==='string'?value.explanationNote.slice(0,400):'',knowledge:value.knowledge.slice(0,8).map(x=>x.slice(0,600))};
+  const answer={approach:typeof value.approach==='string'?value.approach:'',solution:value.solution,explanations,explanationNote:typeof value.explanationNote==='string'?value.explanationNote.slice(0,400):'',knowledge:value.knowledge};
   if(typeof value.solutionNote==='string'&&value.solutionNote.trim())answer.solutionNote=value.solutionNote.slice(0,400);
   return answer;
  }

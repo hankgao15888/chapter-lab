@@ -1,5 +1,6 @@
 import {pbkdf2Async} from '@noble/hashes/pbkdf2.js';
 import {sha256} from '@noble/hashes/sha2.js';
+import {appendWorking,continuationPrompt,unpackSegment} from '../local-ai/solution-continuation.mjs';
 
 const origin='https://hankgao15888.github.io';
 const registryURL=origin+'/chapter-lab/accounts-index.json';
@@ -7,7 +8,7 @@ const registryMirror='https://raw.githubusercontent.com/hankgao15888/chapter-lab
 const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const hexPattern=/^[a-f0-9]{64}$/;
 const jobPath=/^\/v1\/jobs\/([^/]+)$/;
-const msDay=86400000,msSession=12*3600000,msRetention=3600000,msInference=90000;
+const msDay=86400000,msSession=12*3600000,msRetention=3600000,msInference=300000;
 export const modelByTier={standard:'@cf/mistralai/mistral-small-3.1-24b-instruct',deep:'@cf/qwen/qwen3.8-27b'};
 const reserveByTier={standard:120,deep:650};
 const encode=value=>new TextEncoder().encode(value);
@@ -66,10 +67,10 @@ const responseSchema={
    properties:{part:{type:'string'},english:{type:'string'},reason:{type:'string'}}}}
  }
 };
-export async function solveQuestion(input,env,{signal}={}){
+async function generateSegment(input,env,{signal,continuation='',moreRoom=false}={}){
  const deep=input.tier==='deep';
- const instruction='按截图逐步解答题目。'+(input.text?' 以下是未经核实的题目文字：\n'+input.text:'');
- const max=deep?1500:1100;
+ const instruction=(continuation||'按截图逐步解答题目。')+(input.text?' 以下是未经核实的题目文字：\n'+input.text:'');
+ const max=deep?(moreRoom?2200:1500):1100;
  const message=[{role:'system',content:prompt},{role:'user',content:[{type:'image_url',image_url:{url:input.image}},{type:'text',text:instruction}]}];
  const options=deep?{messages:message,temperature:.15,max_completion_tokens:max,reasoning_effort:'low',store:false,response_format:{type:'json_object'}}:
   {messages:message,temperature:.15,max_tokens:max,guided_json:responseSchema};
@@ -86,24 +87,47 @@ export async function solveQuestion(input,env,{signal}={}){
   throw Error('模型服务暂时不可用，请稍后重试。');
  }finally{if(abort)signal.removeEventListener('abort',abort);}
  const choice=response?.choices?.[0];
- if(choice?.finish_reason==='length')throw Error('解析超过长度上限，请一次只框选一个小问。');
- const output=choice?.message?.content??response?.response;
- let answer;
- if(output&&typeof output==='object')answer=output;
- else if(typeof output==='string'){
-  const text=output.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi,'');
-  try{answer=JSON.parse(text);}
-  catch{const start=text.indexOf('{'),end=text.lastIndexOf('}');if(start>=0&&end>start)try{answer=JSON.parse(text.slice(start,end+1));}catch{}}
- }
- if(typeof answer?.solution!=='string'||!answer.solution.trim()||!Array.isArray(answer.knowledge))throw Error(deep?'没有生成完整解析，请只框选一个小问重试。':'快解没有生成完整解析。你可以只框选一个小问，或换用难题详解。');
+ const {value:answer,interrupted}=unpackSegment(choice?.message?.content??response?.response);
+ const cut=choice?.finish_reason==='length'||response?.finish_reason==='length'||interrupted;
+ if(!cut&&(typeof answer?.solution!=='string'||!Array.isArray(answer.knowledge)))throw Error('云端模型没有返回可显示的解答，请重试。');
  return {
-  solution:answer.solution.trim().slice(0,12000),approach:typeof answer.approach==='string'?answer.approach.slice(0,1600):'',
-  knowledge:answer.knowledge.filter(item=>typeof item==='string').slice(0,6).map(item=>item.slice(0,600)),
-  explanations:Array.isArray(answer.explanations)?answer.explanations.filter(row=>typeof row?.part==='string'&&
+  cut,solution:typeof answer?.solution==='string'?answer.solution.trim():'',approach:typeof answer?.approach==='string'?answer.approach:'',
+  knowledge:Array.isArray(answer?.knowledge)?answer.knowledge.filter(item=>typeof item==='string'):[],
+  explanations:Array.isArray(answer?.explanations)?answer.explanations.filter(row=>typeof row?.part==='string'&&
    typeof row.english==='string'&&/[a-z]{2}/i.test(row.english)&&typeof row.reason==='string'&&/[\u4e00-\u9fff]/.test(row.reason))
-   .slice(0,8).map(row=>({part:row.part.slice(0,30),english:row.english.slice(0,2500),reason:row.reason.slice(0,2500)})):[],
-  explanationNote:''
+   .map(({part,english,reason})=>({part,english,reason})):[]
  };
+}
+export async function solveQuestion(input,env,{signal,reserveContinuation=async()=>true}={}){
+ const answer={solution:'',approach:'',knowledge:[],explanations:[],explanationNote:''};
+ let repeats=0,continuation='',moreRoom=false;
+ for(;;){
+  try{
+   const part=await generateSegment(input,env,{signal,continuation,moreRoom});
+   const previous=answer.solution,topics=answer.knowledge.length,rows=answer.explanations.length;
+   answer.solution=appendWorking(previous,part.solution);
+   answer.approach||=part.approach;
+   answer.knowledge=[...new Set([...answer.knowledge,...part.knowledge])];
+   for(const row of part.explanations){
+    const existing=row.part&&answer.explanations.find(item=>item.part===row.part);
+    if(existing){
+     existing.english=appendWorking(existing.english,row.english);
+     existing.reason=appendWorking(existing.reason,row.reason);
+    }else if(!answer.explanations.some(item=>item.english===row.english&&item.reason===row.reason))answer.explanations.push(row);
+   }
+   if(!part.cut&&(answer.solution||answer.explanations.length))return answer;
+   repeats=answer.solution===previous&&answer.knowledge.length===topics&&answer.explanations.length===rows?repeats+1:0;
+   if(repeats>=2)throw Error('续写没有产生新的解题步骤。');
+   moreRoom=!answer.solution&&input.tier==='deep';
+   if(!await reserveContinuation(moreRoom))throw Error('今天的全站剩余额度不足以续写。');
+   const progress=[answer.solution,answer.explanations.map(row=>row.part+' '+row.english).join('\n')].join('\n').trim();
+   continuation=progress?continuationPrompt(progress,answer.solution):'上一段没能写出完整步骤。请从第一个小问开始，分步给出解答，先写 solution。';
+  }catch(error){
+   if(signal?.aborted&&signal.reason?.name!=='TimeoutError')throw error;
+   if(!answer.solution&&!answer.explanations.length)throw error;
+   return {...answer,solutionNote:'已保留完成的步骤。'+(signal?.aborted?'续写超时，可以单独框选未完成的小问。':error.message)};
+  }
+ }
 }
 export default {
  async fetch(req,env){
@@ -111,7 +135,7 @@ export default {
   const from=req.headers.get('Origin'),headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',Vary:'Origin'};
   const send=response=>new Response(response.body,{status:response.status,headers:{...Object.fromEntries(response.headers),...headers}});
   if(from===origin)headers['Access-Control-Allow-Origin']=origin;
-  if(path==='/health'&&method==='GET'&&(!from||from===origin))return send(json({service:'chapter-lab-cloud-ai',ready:Boolean(env.AI),version:2}));
+  if(path==='/health'&&method==='GET'&&(!from||from===origin))return send(json({service:'chapter-lab-cloud-ai',ready:Boolean(env.AI),version:2,longSolutions:true}));
   if(from!==origin)return send(fail(403,'仅允许 Chapter Lab 网站连接。'));
   const id=jobPath.exec(path)?.[1];
   if(path!=='/v1/session'&&!(id&&idPattern.test(id)))return send(fail(404,'路径不存在。'));
@@ -237,13 +261,25 @@ export class AIDesk{
    if(!input)return;
    let outcome;
    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(msInference)]);
-   try{outcome={status:'done',answer:await this.solve(input,this.env,{signal,fetcher:this.fetcher})};}
+   try{outcome={status:'done',answer:await this.solve(input,this.env,{signal,reserveContinuation:moreRoom=>this.reserveContinuation(input.tier,moreRoom,signal)})};}
    catch(error){outcome={status:'failed',error:signal.aborted?'云端模型暂时没有完成解析，请逐小问重试。':error.message};}
    await this.storage.transaction(async tx=>{
     const current=await tx.get(key);
     if(current?.status==='running')await tx.put(key,{owner:job.owner,expires:job.expires,...outcome});
    });
   }finally{this.running.delete(id);}
+ }
+ async reserveContinuation(tier,moreRoom,signal){
+  signal.throwIfAborted();
+  return this.storage.transaction(async tx=>{
+   const today=Math.floor(this.now()/msDay),prior=await tx.get('quota-v2');
+   const quota=prior?.day===today?prior:{day:today,reserved:0,students:{}};
+   const cost=reserveByTier[tier]+(moreRoom?210:0);
+   if(quota.reserved+cost>count(this.env.AI_DAILY_BUDGET,9000,9500))return false;
+   signal.throwIfAborted();
+   await tx.put('quota-v2',{...quota,reserved:quota.reserved+cost});
+   return true;
+  });
  }
  async alarm(){
   const now=this.now(),jobs=await this.storage.list({prefix:'job:'});let queued=false,next=Infinity;

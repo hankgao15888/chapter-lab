@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash,pbkdf2Sync,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
-import worker,{AIDesk,modelByTier} from './worker.mjs';
+import worker,{AIDesk,modelByTier,solveQuestion} from './worker.mjs';
 import {readdir,readFile} from 'node:fs/promises';
 
 const require=createRequire(import.meta.url);
@@ -18,6 +18,21 @@ const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,1,2,3,4,5,6,7,8,255,21
 const selection={image:{width:120,height:80,toDataURL:()=>jpeg},text:'Calculate x, and explain.'};
 const providerAnswer={solution:'3x = 20 − 5 = 15。\nx = 15 ÷ 3 = 5。',approach:'移项，再除以系数。',knowledge:['一元一次方程'],
  explanations:[{part:'(b)',english:'Subtract the same number from both sides to preserve equality.',reason:'等式两侧减去同一个数，等式仍成立。'}]};
+let rounds=0,continuationReservations=0;
+const longWorking=Array.from({length:1000},(_,i)=>'第 '+i+' 步：检验求得的中间量。').join('\n');
+const initialWorking='(a) 3x = 15。\nx = 5。';
+const cloudContinued=await solveQuestion({image:jpeg,tier:'deep'},{AI:{async run(_,options){
+ rounds++;
+ if(rounds===1)return {choices:[{message:{content:'{"solution":'+JSON.stringify(initialWorking).slice(0,-1)+'\\n(b) 尚未写完'},finish_reason:'length'}]};
+ assert.match(options.messages[1].content[1].text,/只写尚未完成/);
+ return {choices:[{message:{content:JSON.stringify({...providerAnswer,solution:initialWorking+'\n'+longWorking})},finish_reason:'stop'}]};
+}}},{reserveContinuation:async()=>{continuationReservations++;return true;}});
+assert.equal(cloudContinued.solution,initialWorking+'\n'+longWorking);
+assert.equal(continuationReservations,1);
+assert.equal(rounds,2);
+const kept=await solveQuestion({image:jpeg,tier:'deep'},{AI:{async run(){return {choices:[{message:{content:'{"solution":'+JSON.stringify(initialWorking)},finish_reason:'length'}]};}}},{reserveContinuation:async()=>false});
+assert.equal(kept.solution,initialWorking);
+assert.match(kept.solutionNote,/剩余额度不足/);
 const entries=new Map();let armed=null,chain=Promise.resolve(),now=Date.now(),modelCalls=0;
 const storage={
  async get(key){return structuredClone(entries.get(key));},

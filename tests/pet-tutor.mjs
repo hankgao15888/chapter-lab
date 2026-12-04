@@ -9,6 +9,8 @@ const modelPort=27311;
 const reason='b) 解释为什么斜率恒定。\n(1) 取直线上两点。\n(2) 说明：直线上的纵坐标与横坐标变化量之比恒定。';
 const solution={approach:'先找两点，再计算斜率。',solution:'(a) 斜率 = 12 ÷ 4 = 3。\n'+reason,explanations:[{part:'(b)',english:'The gradient is constant because the graph is a straight line.',reason}],explanationNote:'',knowledge:['直线斜率']};
 const outline='(a) 先选择图上的两个点。\n使用斜率公式 m = Δy / Δx。\n再代入图上的数据。';
+const lengthFirst='(a) 斜率 = 12 ÷ 4 = 3。';
+const lengthNext='(b) 方程为 2x = 10。\nx = 5。';
 const extraWorking='c) 计算速度\n物体从静止开始以每二次方秒三米的加速度做匀加速运动。\n使用初速度为零时的匀加速公式计算四秒后的末速度。\n将加速度三和时间四代入可得到每秒十二米的末速度。';
 const event=(content,finish_reason=null)=>'data: '+JSON.stringify({choices:[{delta:{content},finish_reason}]})+'\n\n';
 assert.deepEqual(explanationParts('解释\n合力为零，所以速度不变。'),[
@@ -46,6 +48,12 @@ const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(ur
  const instructions=request.messages[0].content;
  assert.match(instructions,/单位换算.*带单位代入.*中间结果/);
  assert.deepEqual(request.response_format.json_schema.schema.required,['solution','knowledge','approach']);
+ if(holdAt==='length'){
+  const continued=request.messages[1].content[0].text.startsWith('接着前文');
+  if(continued)assert.match(request.messages[1].content[0].text,/12 ÷ 4 = 3/);
+  const raw=continued?JSON.stringify({solution:lengthFirst+'\n'+lengthNext,knowledge:['一元一次方程'],approach:''}):'{"solution":"'+lengthFirst+'\\n(b) 尚未写完';
+  return new Response(event(raw)+event('',continued?'stop':'length')+'data: [DONE]\n\n');
+ }
  if(holdAt==='partial'){
   const fragment='{"solution":"(a) 斜率 = 12 ÷ 4 = 3。\\n(b) 未完成';
   return new Response(new ReadableStream({start(controller){
@@ -157,6 +165,11 @@ try{
  assert.match(stillOutline.solutionNote,/具体过程尚未完成/);
  assert.deepEqual(stillOutline.explanations,[]);
  assert.equal(expansions,2);
+ holdAt='length';
+ const continued=await (await request()).json();
+ assert.equal(continued.solution,lengthFirst+'\n'+lengthNext);
+ assert.deepEqual(continued.knowledge,['一元一次方程']);
+ assert.equal(continued.solutionNote,undefined);
  holdAt=undefined;
  assert.equal((await request()).status,200);
 
