@@ -339,7 +339,7 @@ function questionVisual(q,omitContext=false){
  return `<div class="question-loading" role="status"><span class="loading-dot"></span><strong>正在加载真实题目…</strong><p>原题 Q${q.number} · ${q.parts.length} 个题图区域。公式与图表将随题目一同显示。</p></div>`;
 }
 function questionContent(q,omitContext=false){
- return `<section data-question-zoom>${ChapterLabZoom.controls({capture:true})}<div data-zoom-viewport tabindex="0" aria-label="题目预览"><div class="question-visual" data-zoom-surface data-question-visual="${esc(q.id)}" data-omit-context="${omitContext?'1':'0'}">${questionVisual(q,omitContext)}</div></div></section>`;
+ return `<section data-question-zoom>${window.ChapterLabZoom?.controls({capture:true})||''}<div data-zoom-viewport tabindex="0" aria-label="题目预览"><div class="question-visual" data-zoom-surface data-question-visual="${esc(q.id)}" data-omit-context="${omitContext?'1':'0'}">${questionVisual(q,omitContext)}</div></div></section>`;
 }
 ChapterLabQuestions.subscribe(id=>{
  const q=QM.get(id);if(!q)return;
