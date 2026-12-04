@@ -29,6 +29,17 @@
   }
   capture.onclick=()=>openSelection(modal);
   const check=$('petLocalCheck'),connection=$('petLocalConnection');
+  const select=$('petAIMode'),cloudNotice=$('petCloudNotice'),setup=check.closest('.pet-local-setup');
+  if(root.ChapterLabCloudAI?.enabled()){
+   $('petCloudControls').hidden=false;
+   const update=(message='')=>{
+    const mode=root.ChapterLabPetTutor.mode();
+    select.value=mode;setup.hidden=mode!=='local';
+    cloudNotice.textContent=message||(mode==='local'?'截图只交给这台电脑的本机 AI。':'只把已确认的题目截图和题目文字发给 Cloudflare 的模型。');
+   };
+   select.onchange=()=>{try{root.ChapterLabPetTutor.chooseMode(select.value);update();}catch(error){update(error.message);}};
+   update();
+  }
   check.onclick=async()=>{
    check.disabled=true;connection.textContent='正在连接本机 AI…';
    try{

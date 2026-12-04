@@ -16,7 +16,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
-  const VERSION = '1.31.3';
+  const VERSION = '1.32.0';
   const ACCOUNTS_KEY = 'chapterlab-device-accounts-v1';
   const SESSION_KEY = 'chapterlab-student-session-v1';
   const ACCESS_CACHE_KEY = 'chapterlab-access-controls-v1';
@@ -46,6 +46,7 @@
     'vendor/katex/katex.min.js',
     'vendor/katex/mhchem.min.js',
     'pet-math.js',
+    'pet-reviewed.js',
     'pet-tutor.js',
     'vendor/html2canvas/html2canvas.min.js',
     'pet-capture.js',
@@ -707,6 +708,7 @@
         await cacheLocalVerifier(localStore, validation.value, passwordInput.value, matchedRecord);
         accounts = readAccounts(localStore);
         updateAccountCount();
+        root.ChapterLabCloudAI?.login(validation.value, passwordInput.value);
         passwordInput.value = '';
         await finishUnlock(validation.value, 'cloud');
       } catch (failure) {
@@ -757,6 +759,7 @@
           mode: 'cloud',
           startedAt: Date.now()
         });
+        root.ChapterLabCloudAI?.login(validation.name, passwordInput.value);
         passwordInput.value = '';
         confirmation.value = '';
         await finishUnlock(validation.name, 'cloud');
@@ -771,6 +774,7 @@
       const button = event.currentTarget;
       button.disabled = true;
       removeStoredSession(sessionStore);
+      root.ChapterLabCloudAI?.clear();
       authenticated = false;
       currentStudent = '';
       location.reload();

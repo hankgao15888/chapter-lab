@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="登录 Chapter Lab 后，按 OxfordAQA 官方单元筛选物理、数学、进阶数学、化学、生物与经济真题，跨考试局生成章节练习卷，并在公共聊天自习室交流。"><title>Chapter Lab · 学员登录</title><link rel="stylesheet" href="style.css?v=1.31.3"><link rel="stylesheet" href="study-room.css?v=1.31.3"><link rel="stylesheet" href="auth.css?v=1.31.3"><link rel="stylesheet" href="notebook.css?v=1.31.3"><link rel="stylesheet" href="pdf-library.css?v=1.31.3"><link rel="stylesheet" href="vendor/katex/katex.min.css?v=0.19.1"><link rel="stylesheet" href="study-assistant.css?v=1.31.3"></head>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="登录 Chapter Lab 后，按 OxfordAQA 官方单元筛选物理、数学、进阶数学、化学、生物与经济真题，跨考试局生成章节练习卷，并在公共聊天自习室交流。"><title>Chapter Lab · 学员登录</title><link rel="stylesheet" href="style.css?v=1.32.0"><link rel="stylesheet" href="study-room.css?v=1.32.0"><link rel="stylesheet" href="auth.css?v=1.32.0"><link rel="stylesheet" href="notebook.css?v=1.32.0"><link rel="stylesheet" href="pdf-library.css?v=1.32.0"><link rel="stylesheet" href="vendor/katex/katex.min.css?v=0.19.1"><link rel="stylesheet" href="study-assistant.css?v=1.32.0"></head>
 <body class="auth-locked">
 <section id="authGate" class="auth-gate" aria-labelledby="authHeadline">
 <div class="auth-visual">
@@ -16,6 +16,7 @@
 <label>学员名<input id="studentName" name="username" autocomplete="username" maxlength="24" placeholder="输入你的学员名" required></label>
 <label>密码<span class="password-field"><input id="studentPassword" name="password" type="password" autocomplete="current-password" maxlength="128" placeholder="输入密码" required><button type="button" class="password-toggle" data-password-target="studentPassword" aria-label="显示密码">显示</button></span></label>
 <p id="accountHint" class="auth-account-hint" aria-live="polite">账号验证成功后，可在任何设备使用同一学员名和密码。</p>
+<p id="cloudAIAuthNotice" class="auth-account-hint" hidden>云端 AI 已开通。登录时，Chapter Lab 的 AI 服务会通过加密连接验证密码，密码不会保存或交给模型。</p>
 <p id="loginError" class="auth-error" role="alert"></p>
 <button type="submit" id="loginButton" class="auth-submit">进入题库 <span>→</span></button>
 </form>
@@ -26,7 +27,7 @@
 <p id="registerError" class="auth-error" role="alert"></p>
 <button type="submit" id="registerButton" class="auth-submit">建立学员账号 <span>→</span></button>
 </form>
-<div class="auth-device-note"><strong>跨设备账号</strong><p>密码只在浏览器内派生，不发送明文；跨设备索引公开保存匿名学员名摘要、随机盐和 PBKDF2 哈希。GitHub Actions 会定期归档账号索引。本设备旧账号首次联网登录会自动迁移。成功登录时会使用管理员公钥加密同步学员名与登录时间，供管理员在本机后台查看。</p></div>
+<div class="auth-device-note"><strong>跨设备账号</strong><p>跨设备索引公开保存匿名学员名摘要、随机盐和 PBKDF2 哈希，不保存原始密码。GitHub Actions 会定期归档账号索引。本设备旧账号首次联网登录会自动迁移。成功登录时会使用管理员公钥加密同步学员名与登录时间，供管理员在本机后台查看。</p></div>
 <div class="auth-panel-foot"><span><b id="cloudStatus" class="cloud-status" data-state="offline">正在检查账号索引</b><small><strong id="accountCount">0</strong> 个本设备验证副本</small></span><a href="https://github.com/hankgao15888/chapter-lab" target="_blank" rel="noopener">开源仓库 ↗</a></div>
 </div>
 </div>
@@ -161,8 +162,9 @@
    <p id="assistantPetStatus" role="status" aria-live="polite"></p>
   </details>
   <section id="petCaptureComposer" aria-label="桌宠解题搭档" data-pet-capture-ui>
+  <div id="petCloudControls" hidden><label for="petAIMode">解题方式</label> <select id="petAIMode"><option value="standard">题目快解（省额度）</option><option value="deep">难题详解（千问）</option><option value="local">电脑本机 AI</option></select><p id="petCloudNotice" class="pdf-local-note" role="status">只把已确认的题目截图和题目文字发给 Cloudflare 的模型。</p></div>
   <strong>桌宠解题搭档</strong>
-  <div class="pet-local-setup"><button id="petLocalCheck" class="text-button" type="button">检查本机 AI</button> · <a href="downloads/chapter-lab-local-ai-windows.zip?v=1.31.3" download>下载 Windows 本机启动器</a><p id="petLocalConnection" class="pdf-local-note" role="status"></p></div><p id="petCaptureHint" role="status">框选一道 A-Level 题，桌宠会写出具体解题过程和简短思路。</p>
+  <div class="pet-local-setup"><button id="petLocalCheck" class="text-button" type="button">检查本机 AI</button> · <a href="downloads/chapter-lab-local-ai-windows.zip?v=1.32.0" download>下载 Windows 本机启动器</a><p id="petLocalConnection" class="pdf-local-note" role="status"></p></div><p id="petCaptureHint" role="status">框选一道 A-Level 题，桌宠会写出具体解题过程和简短思路。</p>
   <button id="petCaptureStart" class="quiet" type="button">框选网站题目</button>
   <button id="petCaptureDismiss" class="text-button" type="button">清除截图</button>
   <canvas id="petCapturePreview" aria-label="题目截图预览" hidden></canvas>
@@ -196,5 +198,5 @@
   <button type="button" class="quiet" data-pet-capture-entry data-pet-capture-ui>桌宠 AI · 框选题目</button><div id="assistantQuestionContent"></div>
  </div>
 </dialog>
-<div id="petCaptureOverlay" tabindex="-1" aria-label="站内截图框选" data-pet-capture-ui hidden><div class="pet-capture-guide">拖动框选完整题干和图表 <button type="button" id="petCaptureCancel" class="quiet">取消（Esc）</button></div><div id="petCaptureBox" hidden></div></div><div id="toast" role="status"></div><div id="printArea"></div><script src="login-activity.js?v=1.31.3"></script><script src="auth.js?v=1.31.3"></script>
+<div id="petCaptureOverlay" tabindex="-1" aria-label="站内截图框选" data-pet-capture-ui hidden><div class="pet-capture-guide">拖动框选完整题干和图表 <button type="button" id="petCaptureCancel" class="quiet">取消（Esc）</button></div><div id="petCaptureBox" hidden></div></div><div id="toast" role="status"></div><div id="printArea"></div><script src="login-activity.js?v=1.32.0"></script><script src="pet-cloud-config.js?v=1.32.0"></script><script src="pet-cloud.js?v=1.32.0"></script><script src="auth.js?v=1.32.0"></script>
 </body></html>

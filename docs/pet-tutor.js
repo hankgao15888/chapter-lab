@@ -11,7 +11,7 @@
   if(status?.service!=='chapter-lab-local-ai'||![1,2,3,4].includes(status.version))throw Error('本机 AI 助手版本不匹配，请使用新版启动器。');
   return {ready:Boolean(status.ready),background:status.version===4};
  }
- function encodeQuestion({image,text}){
+ function encodeQuestion({image,text,tier}){
   if(!image?.width||!image.height||typeof image.toDataURL!=='function')throw Error('请先框选并确认题目截图。');
   let canvas=image;
   const scale=Math.min(1,1400/Math.max(image.width,image.height),Math.sqrt(1000000/(image.width*image.height)));
@@ -21,7 +21,7 @@
   }
   const jpeg=canvas.toDataURL('image/jpeg',.9);
   if(jpeg.length>2700000)throw Error('截图太大，请只框选一道题或一个小问。');
-  return JSON.stringify({image:jpeg,text:String(text||'').slice(0,3500)});
+  return JSON.stringify({image:jpeg,text:String(text||'').slice(0,3500),...(tier==='deep'&&{tier})});
  }
  async function readResponse(response){
   let value;try{value=await response.json();}catch{throw Error('本机 AI 没有返回完整数据，请重试。');}
@@ -39,20 +39,22 @@
   return readAnswer(await readResponse(await request('/v1/solve',{fetcher,signal,method:'POST',headers:{'Content-Type':'application/json'},body:encodeQuestion(selection)})));
  }
  const taskIdPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
- function createTaskClient({key,storage,fetcher,makeId=()=>root.crypto.randomUUID()}){
+ function createTaskClient({key,storage,fetcher,transport,makeId=()=>root.crypto.randomUUID()}){
   let inMemoryId;
   function getId(){
    let id;
    try{id=storage.getItem(key);}catch{}
    return taskIdPattern.test(id||'')?id:inMemoryId;
   }
-  async function send(id,method,body){
+  async function send(id,method,body,onRejected){
    const signal=AbortSignal.timeout(method==='POST'?15000:5000);
    let response;
-   try{response=await request('/v1/jobs/'+id,{fetcher,method,signal,...(body&&{headers:{'Content-Type':'application/json'},body})});}
-   catch(e){if(signal.aborted)throw Error('本机 AI 暂时没有响应，重新打开桌宠可查看任务状态。');throw e;}
+   const path='/v1/jobs/'+id,init={method,signal,...(body&&{headers:{'Content-Type':'application/json'},body})};
+   try{response=transport?await transport(path,init):await request(path,{...init,fetcher});}
+   catch(e){if(signal.aborted)throw Error('AI 暂时没有响应，重新打开桌宠可查看任务状态。');throw e;}
+   if(!response.ok)onRejected?.();
    if(response.status===404){
-    if(method==='POST')throw Error('请用新版 Windows 启动器运行本机 AI，启用后台解题。');
+    if(method==='POST')throw Error(transport?'云端没有找到这项任务，请重新提交。':'请用新版 Windows 启动器运行本机 AI，启用后台解题。');
     await response.body?.cancel();return null;
    }
    const task=await readResponse(response);
@@ -64,13 +66,17 @@
   return {
    async submit(selection){
     const body=encodeQuestion(selection);
-    let id=getId();
+    const previous=getId();
+    let id=transport?null:previous;
     if(!id){
      id=inMemoryId=makeId();
      // Store the lookup key before sending so a reload can recover an accepted task.
      try{storage.setItem(key,id);}catch{}
     }
-    const task=await send(id,'POST',body);
+    const task=await send(id,'POST',body,transport?()=>{
+     inMemoryId=previous;
+     try{if(previous)storage.setItem(key,previous);else storage.removeItem?.(key);}catch{}
+    }:undefined);
     try{storage.setItem(key,id);}catch{}
     return task;
    },
@@ -78,7 +84,17 @@
    async cancel(){const id=getId();return id?send(id,'DELETE'):null;}
   };
  }
- let client,task,action='',connection='',timer,revision=0,checking=false;
+ let client,clients,mode='local',modeKey,task,action='',connection='',timer,revision=0,checking=false;
+ const taskClient=mode=>clients[mode==='local'?'local':'cloud'];
+ function chooseMode(next){
+  if(next===mode)return;
+  if(!['local','standard','deep'].includes(next)||!taskClient(next)||action||task?.status==='running')throw Error('请在当前任务完成或取消后切换。');
+  const nextClient=taskClient(next);
+  mode=next;
+  if(client!==nextClient){client=nextClient;++revision;task=null;connection='';}
+  try{root.localStorage.setItem(modeKey,mode);}catch{}
+  renderViews();void refresh();
+ }
  const views=new Set();
  const renderViews=()=>views.forEach(render=>render());
  function schedule(){
@@ -93,11 +109,11 @@
    const current=await client.read();
    if(mark!==revision)return;
    if(task?.status!=='running'||current?.status!=='running'||connection){
-    task=current??(task?.status==='running'?{status:'failed',error:'本机服务中已找不到这项任务。请重新框选题目。'}:null);
+    task=current??(task?.status==='running'?{status:'failed',error:'任务已过期或服务已重新启动，请重新框选题目。'}:null);
     connection='';renderViews();
    }
   }catch(e){if(mark===revision&&connection!==e.message){connection=e.message;renderViews();}}
-  finally{checking=false;schedule();}
+  finally{checking=false;if(mark!==revision&&!action)void refresh();else schedule();}
  }
  async function change(nextAction,operation,onError){
   if(action)return;
@@ -111,7 +127,7 @@
   else element.textContent=value;
   return element;
  }
- function paintAnswer(answer,add){
+ function paintAnswer(answer,add,{reviewed=false}={}){
   const mathParagraph=value=>answerText(add('p',''),value);
   if(answer.solution){add('h4',answer.solutionNote?'已生成的解析':'具体解题过程');mathParagraph(answer.solution);}
   if(answer.solutionNote)add('p',answer.solutionNote);
@@ -124,19 +140,38 @@
   if(answer.explanationNote)add('p',answer.explanationNote);
   if(answer.knowledge.length){add('h4','用到的知识点');const list=add('ul','');for(const item of answer.knowledge){const li=root.document.createElement('li');list.append(answerText(li,item));}}
   else if(!answer.solutionNote)add('p','题目信息不足时，请重新框选完整题干。');
-  add('small','AI 解析仅供参考，请核对公式、图表和计算结果。');
+  if(!reviewed)add('small','AI 解析仅供参考，请核对公式、图表和计算结果。');
+ }
+ function showReviewed(container,value){
+  container.replaceChildren();
+  const title=root.document.createElement('strong');title.textContent='已核对解析 · 不消耗 AI 额度';container.append(title);
+  paintAnswer(value,(tag,text)=>{const node=root.document.createElement(tag);node.textContent=text;container.append(node);return node;},{reviewed:true});
  }
  function mount({button,panel,pet,bubble,result,cancel,getSelection,follow=false}){
   if(!client){
    const key='chapterlab-pet-task-v1:'+(root.ChapterLabAuth?.currentStudent()?.trim().toLowerCase()||'local');
-   const storage={getItem:key=>root.localStorage.getItem(key),setItem:(key,value)=>root.localStorage.setItem(key,value)};
-   client=createTaskClient({key,storage});
+   const storage={getItem:key=>root.localStorage.getItem(key),setItem:(key,value)=>root.localStorage.setItem(key,value),removeItem:key=>root.localStorage.removeItem(key)};
+   modeKey=key+':mode';
+   clients={local:createTaskClient({key,storage})};
+   if(root.ChapterLabCloudAI?.enabled()){
+    clients.cloud=createTaskClient({key:key+':cloud',storage,transport:root.ChapterLabCloudAI.request});
+    try{const stored=storage.getItem(modeKey);mode=['local','deep'].includes(stored)?stored:'standard';}catch{mode='standard';}
+   }
+   client=taskClient(mode);
    root.addEventListener('pageshow',refresh);
    root.addEventListener('focus',refresh);
-   root.addEventListener('storage',event=>{if(event.key===key)refresh();});
+   root.addEventListener('storage',event=>{if(event.key===key||event.key===key+':cloud')refresh();});
   }
   let visible=follow,notice='';
+  const modeNotice=!follow&&clients.cloud?root.document.createElement('p'):null;
+  if(modeNotice){
+   modeNotice.className='pdf-local-note';
+   modeNotice.textContent='这道题的截图和题目文字会交给 Cloudflare 的模型处理。';
+   button.before(modeNotice);
+  }
   function render(){
+   if(modeNotice)modeNotice.hidden=mode==='local';
+   if(clients.cloud)button.textContent=mode==='deep'?'开始难题详解':mode==='standard'?'开始题目快解':follow?'开始解题':'让桌宠解题';
    const running=task?.status==='running',thinking=running||action==='submit';
    button.disabled=Boolean(action||running);
    panel.hidden=!visible||!Boolean(task||action||notice||connection);
@@ -151,7 +186,7 @@
    const add=(tag,value)=>{const el=root.document.createElement(tag);el.textContent=value;result.append(el);return el;};
    if(action==='submit')bubble.textContent='正在提交题目…';
    else if(action==='cancel')bubble.textContent='正在取消任务…';
-   else if(running)bubble.textContent='本机 AI 正在后台解题。收起桌宠后，回来可查看进度和结果。';
+   else if(running)bubble.textContent=(mode!=='local'?'云端 AI':'本机 AI')+' 正在后台解题。收起桌宠后，回来可查看进度和结果。';
    else if(task?.status==='done'){
     bubble.textContent=task.answer.solutionNote?'已保留生成的解析':'解题过程整理好了';
     paintAnswer(task.answer,add);
@@ -166,12 +201,12 @@
   button.onclick=async()=>{
    const selection=getSelection();if(!selection||action||task?.status==='running')return;
    visible=true;notice='';
-   await change('submit',()=>client.submit(selection),message=>{notice=message;});
+   await change('submit',()=>client.submit({...selection,tier:mode==='deep'?'deep':undefined}),message=>{notice=message;});
    if(notice)void refresh();
   };
   views.add(render);render();void refresh();
   return {reset,refresh};
  }
- const api={solve,mount,check,createTaskClient};
+ const api={solve,mount,check,createTaskClient,chooseMode,showReviewed,mode:()=>mode};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ChapterLabPetTutor=api;
 })(globalThis);

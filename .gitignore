@@ -21,3 +21,4 @@ __pycache__/
 Thumbs.db
 /local-ai/runtime/
 !/docs/downloads/chapter-lab-local-ai-windows.zip
+!/pet-ai-service/test-equation.jpg
