@@ -2,7 +2,7 @@
 setlocal
 set "WRANGLER_SEND_METRICS=false"
 pushd "%~dp0"
-node.exe "%~dp0setup-cloud-ai.mjs"
+node.exe "%~dp0setup-cloud-ai.mjs" %*
 if errorlevel 1 goto failed
 popd
 pause
