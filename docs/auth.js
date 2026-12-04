@@ -16,7 +16,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
-  const VERSION = '1.32.1';
+  const VERSION = '1.32.2';
   const ACCOUNTS_KEY = 'chapterlab-device-accounts-v1';
   const SESSION_KEY = 'chapterlab-student-session-v1';
   const ACCESS_CACHE_KEY = 'chapterlab-access-controls-v1';
@@ -46,6 +46,7 @@
     'vendor/katex/katex.min.js',
     'vendor/katex/mhchem.min.js',
     'pet-math.js',
+    'question-zoom.js',
     'pet-reviewed.js',
     'pet-tutor.js',
     'vendor/html2canvas/html2canvas.min.js',

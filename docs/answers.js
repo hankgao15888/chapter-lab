@@ -50,7 +50,7 @@
    return `<div class="question-loading" role="status"><span class="loading-dot"></span><strong>正在加载本题官方解答…</strong><p>答案、计算过程、图示与得分点将在这里直接显示。</p></div>`;
   }
   function content(q,collapsible=true){
-   const body=`<div class="solution-source">${esc(q.title)} · 原题 Q${esc(q.number)} · 官方答案与得分点</div><div class="solution-images" data-answer-visual="${esc(q.id)}">${visual(q.id)}</div>`;
+   const body=`<div class="solution-source">${esc(q.title)} · 原题 Q${esc(q.number)} · 官方答案与得分点</div><div data-question-zoom>${root.ChapterLabZoom?.controls()||''}<div data-zoom-viewport tabindex="0" aria-label="官方答案预览"><div class="solution-images" data-zoom-surface data-answer-visual="${esc(q.id)}">${visual(q.id)}</div></div></div>`;
    return collapsible?`<details class="solution-panel" data-answer-question="${esc(q.id)}"><summary>查看答案与解析<span>官方解答</span></summary>${body}</details>`:`<div class="solution-panel solution-expanded">${body}</div>`;
   }
   if(root.document){

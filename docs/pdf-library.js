@@ -221,11 +221,10 @@
     if(version!==renderVersion){page.cleanup();return;}
     const base=page.getViewport({scale:1}),host=$('#pdfCanvasHost');
     const width=Math.max(260,Math.min(1200,host.clientWidth||$('.pdf-reader-main').clientWidth||800)-24);
-    const zoom=Number($('#pdfZoom').value)||1;
-    const scale=Math.min(width/base.width*zoom*Math.min(root.devicePixelRatio||1,2),3000/base.width,4000/base.height);
+    // Render a sharp bitmap once; zoom only changes the display, so drafts remain in PDF coordinates.
+    const scale=Math.min(Math.max(1.75,width/base.width*2.25),3000/base.width,4000/base.height);
     const viewport=page.getViewport({scale}),canvas=$('#pdfCanvas');
-    canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.style.width=Math.round(width*zoom)+'px';canvas.style.maxWidth='none';
-    $('#pdfPageFrame').style.width=canvas.style.width;
+    canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
     const task=page.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport,background:'rgb(255,255,255)'});renderTask=task;
     try{await task.promise;}finally{if(renderTask===task)renderTask=null;page.cleanup();}
     if(version!==renderVersion)return;
@@ -241,11 +240,9 @@
      const stitched=await stitchCanvas(documentToRender,question.parts,1440,()=>version===renderVersion&&showingCrop(question));
      if(!stitched)return;
      copyCanvas(stitched,crop);
-     crop.style.width=Math.min(stitched.width,1100)+'px';
     }else if(showCrop){
      const left=part.left*canvas.width,top=part.top*canvas.height,width=(part.right-part.left)*canvas.width,height=(part.bottom-part.top)*canvas.height;
      crop.width=Math.max(1,Math.round(width));crop.height=Math.max(1,Math.round(height));crop.getContext('2d').drawImage(canvas,left,top,width,height,0,0,crop.width,crop.height);
-     crop.style.width=Math.min(width,1100)+'px';crop.style.maxWidth='100%';
     }
     $('#pdfDownloadCrop').disabled=!showCrop;
     updateReaderView();
@@ -272,7 +269,8 @@
     current=record;pdf=documentToOpen;pageNumber=1;
     $('#pdfViewerTitle').textContent=record.title;$('#pdfDocumentSubject').value=record.subject;
     $('#pdfChapterFilter').innerHTML='<option value="">全部章节</option><option value="unmapped">待归类</option>'+chapterOptions(record.subject);
-    $('#pdfTypeFilter').value='';$('#pdfQuestionSearch').value='';$('#pdfZoom').value='1';
+    $('#pdfTypeFilter').value='';$('#pdfQuestionSearch').value='';
+    for(const id of ['#pdfOriginalView','#pdfCropView'])root.ChapterLabZoom?.update($(id),'fit');
     $('#pdfAnalysisNote').textContent=(record.scannedPages?'含扫描或少文字页面，可直接阅读并手动拆题。':'自动拆题和章节匹配仅为建议，请对照原 PDF 核对。')+(record.truncated?'部分文字过长未参与识别。':'');
     $('#pdfSplitLine').hidden=true;
     if(!$('#pdfViewerDialog').open)$('#pdfViewerDialog').showModal();
@@ -306,7 +304,6 @@
   $('#pdfPagePrevious').onclick=()=>goToPage(pageNumber-1);
   $('#pdfPageNext').onclick=()=>goToPage(pageNumber+1);
   $('#pdfPageNumber').onchange=()=>goToPage($('#pdfPageNumber').value);
-  $('#pdfZoom').onchange=renderPage;
   $('#pdfCropDetails').onclick=()=>{
    const question=current?.questions.find(q=>q.id===selectedId);
    if(!showingCrop(question))return;
@@ -401,7 +398,9 @@
   // Screenshot selection owns pointer interaction; full-width splitting is confined to advanced controls.
   function setRegionMode(enabled){
    regionMode=enabled;$('#pdfRegionMode').setAttribute('aria-pressed',String(enabled));$('#pdfPageFrame').classList.toggle('pdf-region-mode',enabled);
-   $('#pdfRegionStatus').textContent=enabled?'拖动鼠标画截图框；拉边角调整大小，拖动框内移动；按 Esc 取消。':'点击「截图框选」在原页画方框。';
+   $('#pdfOriginalView').classList.toggle('is-zoom-cropping',enabled);
+   root.ChapterLabZoom?.pan($('#pdfOriginalView'),false);
+   $('#pdfRegionStatus').textContent=enabled?'拖动框选或调整边角。放大后可点「移动页面」，读到所需位置后点「继续框选」。':'点击「截图框选」在原页画方框。';
    if(enabled)$('#pdfSplitLine').hidden=true;
    updateReaderView();
   }
@@ -420,6 +419,7 @@
    $('#pdfCropDetails').setAttribute('aria-expanded',String(showDetails));
    $('#pdfCropDetails').textContent=showDetails?'收起编辑':question?.savedAt?'编辑题目':'保存 / 编辑题目';
    $('#pdfCropView').hidden=!showCrop;
+   $('#pdfOriginalView').hidden=showCrop;
    $('#pdfCanvasHost').hidden=showCrop;
    $('#pdfPageToolbar').hidden=showCrop;
    $('#pdfBackToCrop').hidden=!viewingOriginal||!isCrop(question);
@@ -575,7 +575,8 @@
   };
   $('#pdfCancelRegion').onclick=()=>{cancelRegion();$('#pdfRegionStatus').textContent='已取消框选，未修改原有题目。可以重新拖动框选。';};
   $('#pdfPageFrame').onpointerdown=event=>{
-   if(!regionMode||!current||!pdf||!pageReady||committingRegion||renderTask||(event.button!==undefined&&event.button!==0)||event.isPrimary===false)return;
+   const original=$('#pdfOriginalView');
+   if(!regionMode||original.classList.contains('is-zoom-panning')||original.classList.contains('is-capture-pan-mask')||!current||!pdf||!pageReady||committingRegion||renderTask||(event.button!==undefined&&event.button!==0)||event.isPrimary===false)return;
    event.preventDefault();const start=point(event);if(!Number.isFinite(start.x)||!Number.isFinite(start.y))return;
    const handle=event.target?.closest?.('[data-region-handle]')?.dataset.regionHandle;
    const inside=event.target?.closest?.('#pdfRegionBox');

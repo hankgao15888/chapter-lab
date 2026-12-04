@@ -22,6 +22,8 @@
    if(answerPDF){void answerPDF.destroy().catch(()=>{});answerPDF=null;}
    if(imageUrl){previewImage.removeAttribute('src');root.URL.revokeObjectURL(imageUrl);imageUrl=null;}
    previewImage.hidden=true;previewCanvas.hidden=true;
+   $('#pdfAnswerZoom').hidden=true;
+   root.ChapterLabZoom?.update($('#pdfAnswerZoom'),'fit');
    previewCanvas.width=1;previewCanvas.height=1;
    $('#pdfAnswerPages').hidden=true;
   }
@@ -63,6 +65,7 @@
     previewCanvas.width=canvas.width;previewCanvas.height=canvas.height;
     previewCanvas.getContext('2d').drawImage(canvas,0,0);
     previewCanvas.hidden=false;
+    $('#pdfAnswerZoom').hidden=false;
     notice.textContent='';
     return true;
    }catch(error){
@@ -90,6 +93,7 @@
    imageUrl=root.URL.createObjectURL(attachment.blob);
    previewImage.src=imageUrl;
    previewImage.hidden=false;
+   $('#pdfAnswerZoom').hidden=false;
    notice.textContent='';
    return true;
   }

@@ -338,7 +338,9 @@ function questionVisual(q,omitContext=false){
  if(status.status==='error')return `<div class="question-load-error" role="status"><strong>这道题暂未加载</strong><p>${esc(status.error)}</p><button class="quiet" data-load-question="${esc(q.id)}">重试加载题目</button> <a href="${esc(q.qp)}#page=${originalParts(q)[0]?.page||1}" target="_blank" rel="noopener">打开原卷 ↗</a></div>`;
  return `<div class="question-loading" role="status"><span class="loading-dot"></span><strong>正在加载真实题目…</strong><p>原题 Q${q.number} · ${q.parts.length} 个题图区域。公式与图表将随题目一同显示。</p></div>`;
 }
-function questionContent(q,omitContext=false){return `<div class="question-visual" data-question-visual="${esc(q.id)}" data-omit-context="${omitContext?'1':'0'}">${questionVisual(q,omitContext)}</div>`;}
+function questionContent(q,omitContext=false){
+ return `<section data-question-zoom>${ChapterLabZoom.controls({capture:true})}<div data-zoom-viewport tabindex="0" aria-label="题目预览"><div class="question-visual" data-zoom-surface data-question-visual="${esc(q.id)}" data-omit-context="${omitContext?'1':'0'}">${questionVisual(q,omitContext)}</div></div></section>`;
+}
 ChapterLabQuestions.subscribe(id=>{
  const q=QM.get(id);if(!q)return;
  $$('[data-question-visual]').filter(el=>el.dataset.questionVisual===id).forEach(el=>el.innerHTML=questionVisual(q,el.dataset.omitContext==='1'));

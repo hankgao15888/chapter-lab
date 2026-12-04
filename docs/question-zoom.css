@@ -1,0 +1,35 @@
+[data-question-zoom]{min-width:0;max-width:100%;--cl-zoom:100%}
+.question-zoom-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:4px 0;margin:0 0 5px}
+.question-zoom-tools .quiet{padding:6px 9px;min-height:34px}
+.question-zoom-tools .quiet:disabled{opacity:.45;cursor:default}
+.question-zoom-tools output{min-width:3.1em;text-align:center;font-size:12px;font-variant-numeric:tabular-nums}
+.question-zoom-tools [aria-pressed="true"]{background:var(--green);color:white}
+[data-zoom-viewport]{min-width:0;max-width:100%;overflow:auto;touch-action:pan-x pan-y}
+[data-zoom-surface]{box-sizing:border-box;width:var(--cl-zoom)!important;max-width:none!important;margin-inline:auto}
+[data-zoom-surface] img,[data-zoom-surface] canvas.pdf-answer-preview,[data-zoom-surface] #pdfCropCanvas{max-width:100%!important;width:100%!important;height:auto}
+#pdfCanvas{width:100%;max-width:none}
+#pdfViewerDialog .question-zoom-tools,#pdfAnswerDialog .question-zoom-tools{padding-inline:7px}
+#pdfRegionReview [data-zoom-viewport],#petCapturePreviewHost [data-zoom-viewport]{max-height:45dvh}
+#pdfRegionReview #pdfRegionPreview,#petCapturePreviewHost canvas{display:block;width:100%;max-height:none;height:auto;object-fit:initial}
+#pdfRegionReview,#pdfOriginalView,#pdfCropView,.pdf-reader-main{min-width:0}
+#pdfCropCanvasHost{max-height:65vh}
+#pdfCropView{max-height:none;overflow:visible}
+#pdfCropView .pdf-crop-heading{position:static}
+#pdfAnswerPreviewHost{max-height:65vh}
+#pdfOriginalView:is(.is-zoom-panning,.is-capture-pan-mask) #pdfPageFrame{touch-action:pan-x pan-y;cursor:grab}
+#pdfOriginalView:is(.is-zoom-panning,.is-capture-pan-mask) #pdfRegionBox{pointer-events:none}
+#pdfOriginalView:not(.is-zoom-cropping) [data-zoom-pan]{display:none}
+#petCaptureOverlay.is-capture-panning{pointer-events:none;background:none}
+#petCaptureOverlay.is-capture-panning .pet-capture-guide{pointer-events:auto}
+.pet-capture-guide .quiet{white-space:nowrap}
+#petCaptureOverlay .pet-capture-guide{top:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+@media(max-width:650px){
+ .question-zoom-tools .quiet{min-height:42px}
+ .question-zoom-tools [data-zoom-step="in"],.question-zoom-tools [data-zoom-step="out"]{min-width:42px;font-size:17px}
+}
+@media print{
+ .question-zoom-tools{display:none!important}
+ [data-zoom-viewport]{overflow:visible;max-height:none}
+ #printArea [data-zoom-surface]{width:100%!important}
+ #printArea [data-zoom-surface] img{width:auto!important}
+}

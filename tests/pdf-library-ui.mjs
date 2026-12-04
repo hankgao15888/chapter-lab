@@ -80,6 +80,18 @@ async function drag(start={x:.05,y:.15},end={x:.8,y:.4}){
 }
 await enableRegion();await drag();
 assert.equal(ui.el('#pdfRegionReview').hidden,false);assert(ui.el('#pdfRegionText').value.includes('force'));assert.equal(ui.el('#pdfRegionType').value,'calculation');assert(ui.el('#pdfRegionChapters').innerHTML.includes('selected'));
+const originalRect=ui.el('#pdfCanvas').getBoundingClientRect;
+const cropBox=ui.el('#pdfRegionBox'),beforeZoom={...cropBox.style};
+ui.el('#pdfCanvas').getBoundingClientRect=()=>({left:-150,top:-220,width:1200,height:1600});
+ui.el('#pdfOriginalView').classList.toggle('is-zoom-panning',true);
+const zoomEvent=(x,y)=>({...pointer(x,y),clientX:-150+x*1200,clientY:-220+y*1600});
+ui.el('#pdfPageFrame').onpointerdown(zoomEvent(.2,.25));
+assert.deepEqual(cropBox.style,beforeZoom,'Panning a zoomed page cannot start a new selection or move the existing one');
+ui.el('#pdfOriginalView').classList.toggle('is-zoom-panning',false);
+ui.el('#pdfPageFrame').onpointerdown(zoomEvent(.2,.25));ui.el('#pdfPageFrame').onpointermove(zoomEvent(.45,.47));await ui.el('#pdfPageFrame').onpointerup(zoomEvent(.45,.47));
+assert.equal(cropBox.style.left,'20%');assert.equal(cropBox.style.top,'25%');
+assert.equal(cropBox.style.width,'25%');assert(Math.abs(parseFloat(cropBox.style.height)-22)<1e-8);
+ui.el('#pdfCanvas').getBoundingClientRect=originalRect;
 ui.el('#pdfCancelRegion').onclick();assert.equal(ui.el('#pdfRegionReview').hidden,true);assert.equal(records.get(id).questions.length,countBeforeRegion,'Cancel leaves all original questions untouched');
 await drag({x:.8,y:.4},{x:.05,y:.15});const handleEvent=(x,y,direction)=>({...pointer(x,y),target:{closest:selector=>selector==='[data-region-handle]'?{dataset:{regionHandle:direction}}:selector==='#pdfRegionBox'?{}:null}});
 ui.el('#pdfPageFrame').onpointerdown(handleEvent(.8,.4,'se'));ui.el('#pdfPageFrame').onpointermove(handleEvent(.9,.5,'se'));await ui.el('#pdfPageFrame').onpointerup(handleEvent(.9,.5,'se'));
