@@ -4,10 +4,11 @@ import {createRequire} from 'node:module';
 import {createBridge,explanationParts,llamaSolver,SITE_ORIGIN} from '../local-ai/bridge.mjs';
 const {solve}=createRequire(import.meta.url)('../docs/pet-tutor.js');
 const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64');
-let forwarded=0,ready=false,holdAt,omitEnglish=false,started,modelStopped;
+let forwarded=0,ready=false,holdAt,omitEnglish=false,started,modelStopped,expansions=0;
 const modelPort=27311;
 const reason='b) 解释为什么斜率恒定。\n(1) 取直线上两点。\n(2) 说明：直线上的纵坐标与横坐标变化量之比恒定。';
 const solution={approach:'先找两点，再计算斜率。',solution:'(a) 斜率 = 12 ÷ 4 = 3。\n'+reason,explanations:[{part:'(b)',english:'The gradient is constant because the graph is a straight line.',reason}],explanationNote:'',knowledge:['直线斜率']};
+const outline='(a) 先选择图上的两个点。\n使用斜率公式 m = Δy / Δx。\n再代入图上的数据。';
 const extraWorking='c) 计算速度\n物体从静止开始以每二次方秒三米的加速度做匀加速运动。\n使用初速度为零时的匀加速公式计算四秒后的末速度。\n将加速度三和时间四代入可得到每秒十二米的末速度。';
 const event=(content,finish_reason=null)=>'data: '+JSON.stringify({choices:[{delta:{content},finish_reason}]})+'\n\n';
 assert.deepEqual(explanationParts('解释\n合力为零，所以速度不变。'),[
@@ -65,7 +66,10 @@ const run=llamaSolver({port:modelPort,key:'model-only-test-key',fetcher:async(ur
    controller.enqueue(new TextEncoder().encode(event(fragment)));
   }}));
  }
- const content=JSON.stringify({solution:solution.solution,knowledge:solution.knowledge,approach:solution.approach});
+ const expanding=request.messages[1].content[0].text.startsWith('上一轮只写了思路');
+ if(expanding)expansions++;
+ const working=holdAt==='outline-only'||(holdAt==='outline'&&!expanding)?outline:solution.solution;
+ const content=JSON.stringify({solution:working,knowledge:solution.knowledge,approach:solution.approach});
  const stream=new TextEncoder().encode(event(content.slice(0,18))+event(content.slice(18))+event('','stop')+'data: [DONE]\n\n');
  return new Response(new ReadableStream({start(controller){
   for(let offset=0;offset<stream.length;offset+=9)controller.enqueue(stream.slice(offset,offset+9));
@@ -144,6 +148,15 @@ try{
  assert.equal(stoppedAnswer.solution,solution.solution+'\n'+extraWorking);
  assert.match(stoppedAnswer.solutionNote,/重复说明/);
  assert.deepEqual(stoppedAnswer.explanations,solution.explanations);
+ holdAt='outline';
+ assert.deepEqual(await (await request()).json(),solution);
+ assert.equal(expansions,1);
+ holdAt='outline-only';
+ const stillOutline=await (await request()).json();
+ assert.equal(stillOutline.solution,outline);
+ assert.match(stillOutline.solutionNote,/具体过程尚未完成/);
+ assert.deepEqual(stillOutline.explanations,[]);
+ assert.equal(expansions,2);
  holdAt=undefined;
  assert.equal((await request()).status,200);
 
@@ -158,4 +171,4 @@ try{
 }finally{
  bridge.close();bridge.closeAllConnections();
 }
-console.log('Pet local AI: loopback, site restriction, CORS, bilingual output, timeout recovery and cancellation passed.');
+console.log('Pet local AI: loopback, site restriction, CORS, worked-solution retry, bilingual output, timeout recovery and cancellation passed.');

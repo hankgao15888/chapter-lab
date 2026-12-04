@@ -104,6 +104,8 @@ try{
  await reopened.pet.refresh();
  assert.equal(reopened.pet.cancel.hidden,true);
  assert(reopened.pet.result.children.some(child=>child.textContent===answer.solution));
+ const sections=reopened.pet.result.children.map(child=>child.textContent);
+ assert.deepEqual(sections.slice(0,4),['具体解题过程',answer.solution,'解题思路',answer.approach]);
 }finally{
  for(const timer of timers)clearTimeout(timer);
  bridge.close();bridge.closeAllConnections();

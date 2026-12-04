@@ -113,9 +113,9 @@
  }
  function paintAnswer(answer,add){
   const mathParagraph=value=>answerText(add('p',''),value);
-  if(answer.approach){add('h4','先看思路');mathParagraph(answer.approach);}
-  if(answer.solution){add('h4',answer.solutionNote?'已有解题步骤':'完整解法与解析');mathParagraph(answer.solution);}
+  if(answer.solution){add('h4',answer.solutionNote?'已生成的解析':'具体解题过程');mathParagraph(answer.solution);}
   if(answer.solutionNote)add('p',answer.solutionNote);
+  if(answer.approach&&answer.approach!==answer.solution){add('h4','解题思路');mathParagraph(answer.approach);}
   for(const row of answer.explanations){
    add('h4',row.part?'解释题 · '+row.part:'解释题');
    add('strong','英文作答');mathParagraph(row.english).lang='en';
@@ -153,7 +153,7 @@
    else if(action==='cancel')bubble.textContent='正在取消任务…';
    else if(running)bubble.textContent='本机 AI 正在后台解题。收起桌宠后，回来可查看进度和结果。';
    else if(task?.status==='done'){
-    bubble.textContent=task.answer.solutionNote?'已保留完成的解题步骤':'解题思路整理好了';
+    bubble.textContent=task.answer.solutionNote?'已保留生成的解析':'解题过程整理好了';
     paintAnswer(task.answer,add);
    }else if(task?.status==='cancelled')bubble.textContent='已取消解题任务';
    else bubble.textContent='暂时无法完成解析';
