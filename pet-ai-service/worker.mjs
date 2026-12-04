@@ -3,6 +3,7 @@ import {sha256} from '@noble/hashes/sha2.js';
 
 const origin='https://hankgao15888.github.io';
 const registryURL=origin+'/chapter-lab/accounts-index.json';
+const registryMirror='https://raw.githubusercontent.com/hankgao15888/chapter-lab/main/docs/accounts-index.json';
 const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const hexPattern=/^[a-f0-9]{64}$/;
 const jobPath=/^\/v1\/jobs\/([^/]+)$/;
@@ -123,17 +124,27 @@ export default {
  }
 };
 export class AIDesk{
- constructor(ctx,env,{fetcher=fetch,solve=solveQuestion,now=Date.now}={}){
+ constructor(ctx,env,{fetcher=(...args)=>fetch(...args),solve=solveQuestion,now=Date.now}={}){
   this.storage=ctx.storage;this.env=env;this.fetcher=fetcher;this.solve=solve;this.now=now;this.running=new Map();
  }
  async index(){
   const now=this.now();
   if(this.registry&&this.registry.until>now)return this.registry.value;
-  const response=await this.fetcher(registryURL,{redirect:'error',signal:AbortSignal.timeout(6000)});
-  if(!response.ok)throw Error('账号服务不可用。');
-  const value=await response.json();
-  if(value?.version!==1||typeof value.accounts!=='object'||!value.accounts)throw Error('账号服务不可用。');
-  this.registry={value,until:now+60000};return value;
+  if(!this.indexLoad){
+   this.indexLoad=Promise.any([registryURL,registryMirror].map(async url=>{
+    const response=await this.fetcher(url,{redirect:'manual',signal:AbortSignal.timeout(6000),headers:{Accept:'application/json','User-Agent':'ChapterLab-AccountRegistry/1.0'}});
+    if(!response.ok){await response.body?.cancel();throw Error('Registry HTTP '+response.status);}
+    const value=await response.json();
+    if(value?.version!==1||typeof value.accounts!=='object'||!value.accounts)throw Error('Invalid registry.');
+    return value;
+   })).then(value=>{this.registry={value,until:this.now()+60000};return value;})
+    .catch(error=>{
+     const statuses=error.errors?.map(e=>/^Registry HTTP \d{3}$/.test(e.message)?e.message.slice(-3):e.name==='TimeoutError'?'timeout':'unavailable').join('/');
+     throw Object.assign(Error('暂时无法读取学员账号索引，请稍后重试。'+(statuses?' ('+statuses+')':'')),{registryUnavailable:true});
+    })
+    .finally(()=>{this.indexLoad=null;});
+  }
+  return this.indexLoad;
  }
  async guard(token){
   const key=await sha(token),session=await this.storage.get('session:'+key);
@@ -170,7 +181,7 @@ export class AIDesk{
  async fetch(req){
   const path=new URL(req.url).pathname,method=req.method;
   try{
-   if(path==='/v1/session'&&method==='POST')return this.login(req).catch(()=>fail(503,'暂时无法验证学员账号。'));
+   if(path==='/v1/session'&&method==='POST')return this.login(req).catch(error=>fail(503,error.registryUnavailable?error.message:'暂时无法建立云端 AI 会话。'));
    const token=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'')?.[1],id=jobPath.exec(path)?.[1];
    if(!token||!hexPattern.test(token))return fail(401,'请重新登录以使用云端 AI。');
    const session=await this.guard(token);

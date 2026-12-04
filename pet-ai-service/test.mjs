@@ -45,7 +45,8 @@ const env={AI_PER_STUDENT:'4',AI_DEEP_PER_STUDENT:'1',AI_DAILY_BUDGET:'890',AI:{
  return {choices:[{message:{content:JSON.stringify(providerAnswer)},finish_reason:'stop'}]};
 }}};
 const desk=new AIDesk({storage},env,{now:()=>now,fetcher:async(url)=>{
- assert.equal(url,origin+'/chapter-lab/accounts-index.json');return Response.json(index);
+ if(url===origin+'/chapter-lab/accounts-index.json')return new Response('',{status:403});
+ assert.equal(url,'https://raw.githubusercontent.com/hankgao15888/chapter-lab/main/docs/accounts-index.json');return Response.json(index);
 }});
 env.AI_DESK={getByName:()=>({fetch:req=>desk.fetch(req)})};
 const call=(path,method='GET',{name,token,body,from=origin}={})=>worker.fetch(new Request(base+path,{method,headers:{
