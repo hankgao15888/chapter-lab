@@ -14,7 +14,7 @@
   const controls=['fileSyncNew','fileSyncUse','fileSyncReveal','fileSyncCopy','fileSyncExport'];
   let account,settings={},endpoint='',cryptoKeys=null,busy=false,initializing,endpointChecked=false;
   let edits=0,savedEdits=0,timer,autoRequested=false,lastCheck=0,retries=0;
-  let skipDownload,linking=false,loginCode,loginNotice='',route;
+  let skipDownload,linking=false,loginCode,loginNotice='',route,pendingUpload;
   const activity=message=>{$('fileSyncActivity').textContent=message;};
   const practiceSnapshot=()=>{
    const records=practiceSync?.snapshot();
@@ -285,15 +285,16 @@
    const cloud=root.ChapterLabCloudAI;
    return cloud?.syncEndpoints?.()||[cloud?.syncEndpoint?.()].filter(Boolean);
   }
-  function cloudRequest(method,{signal,headers={},body}={}){
-   if(method==='GET'&&relayRoutes().includes(route)){
+  const plain={'Content-Type':'text/plain;charset=UTF-8'};
+  function cloudRead(signal,etag){
+   if(relayRoutes().includes(route)){
     return root.fetch(new URL('/v1/files/read',route),{
      method:'POST',cache:'no-store',signal,credentials:'omit',redirect:'error',
-     headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({token:cryptoKeys.token})
+     headers:plain,body:JSON.stringify({token:cryptoKeys.token,etag})
     });
    }
-   return root.fetch(route||endpoint,{method,cache:'no-store',signal,body,redirect:'error',
-    headers:{...headers,Authorization:'Bearer '+cryptoKeys.token}});
+   return root.fetch(route||endpoint,{method:'GET',cache:'no-store',signal,redirect:'error',
+    headers:{Authorization:'Bearer '+cryptoKeys.token,...(etag&&{'If-None-Match':etag})}});
   }
   async function useLoginKey(password){
    const cloud=root.ChapterLabCloudAI;
@@ -342,24 +343,59 @@
     retryable:[409,412].includes(response.status),tryAnotherRoute:response.status>=500
    });
   }
+  async function sendChunk(packet){
+   const payload=JSON.stringify({token:cryptoKeys.token,...packet});
+   for(let attempt=0;attempt<3;attempt++){
+    try{
+     const response=await cloudTransfer(signal=>root.fetch(new URL('/v1/files/chunk',route||endpoint),{
+      method:'POST',headers:plain,body:payload,cache:'no-store',credentials:'omit',redirect:'error',signal
+     }),25000,{connectError:'上传这段资料超时。已上传的部分可以继续重试。'});
+     if(!response.ok)throw cloudError(response);
+     return response;
+    }catch(error){
+     if(attempt===2||!error.tryAnotherRoute)throw error;
+     await new Promise(resolve=>root.setTimeout(resolve,800*(attempt+1)));
+    }
+   }
+  }
+  async function encodeChunk(blob){
+   const bytes=new Uint8Array(await blob.arrayBuffer());
+   let binary='';
+   for(let offset=0;offset<bytes.length;offset+=8192)binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
+   return root.btoa(binary);
+  }
   async function uploadCloud(){
-   const epoch=edits,snapshots=await snapshotsFor('');
-   const practice=practiceSnapshot();
-   if(!snapshots.length&&!practice)throw Error('这台设备没有可备份的 PDF 或练习记录。');
-   const baseline=await core.signatures(snapshots,account);
-   const body=await core.pack(snapshots,account,cryptoKeys.key,practice);
-   const conditions=settings.etag?{'If-Match':settings.etag}:{'If-None-Match':'*'};
-   const response=await cloudTransfer(signal=>cloudRequest('PUT',{signal,body,headers:{...conditions,'Content-Type':'application/octet-stream'}}),120000);
-   if(!response.ok)throw cloudError(response);
-   const etag=response.headers.get('etag');
+   const expected=settings.etag||null;
+   if(pendingUpload?.expected!==expected||pendingUpload?.vault!==cryptoKeys.vault){
+    const epoch=edits,snapshots=await snapshotsFor('');
+    const practice=practiceSnapshot();
+    if(!snapshots.length&&!practice)throw Error('这台设备没有可备份的 PDF 或练习记录。');
+    const baseline=await core.signatures(snapshots,account);
+    const body=await core.pack(snapshots,account,cryptoKeys.key,practice);
+    pendingUpload={epoch,baseline,body,expected,id:core.newCode().slice(0,32),vault:cryptoKeys.vault,index:0};
+   }
+   const job=pendingUpload,chunkSize=512*1024,count=Math.ceil(job.body.size/chunkSize);
+   let etag;
+   while(job.index<count){
+    const index=job.index;
+    status.textContent=`正在分段上传备份（${index+1}/${count}）…`;activity(status.textContent);
+    const data=await encodeChunk(job.body.slice(index*chunkSize,(index+1)*chunkSize));
+    const response=await sendChunk({id:job.id,index,size:job.body.size,expected:job.expected,data});
+    if(response.status===204){etag=response.headers.get('etag');break;}
+    if(response.status!==202||index+1===count)throw Error('云端未确认上传结果，请稍后重试。');
+    job.index++;
+   }
    if(!etag)throw Error('文件已上传，但未读取到云端版本。下次请先下载再上传。');
-   writeSettings({...settings,etag,baseline,practiceEtag:etag,pending:epoch!==edits});
-   savedEdits=epoch;
+   writeSettings({...settings,etag,baseline:job.baseline,practiceEtag:etag,pending:job.epoch!==edits});
+   savedEdits=job.epoch;pendingUpload=null;
+   if(settings.pending)autoRequested=true;
    return true;
   }
   async function downloadCloud(force,connectionWait){
    const {empty,etag,blob}=await cloudTransfer(async(signal,allowDownload)=>{
-    const response=await cloudRequest('GET',{signal});
+    const current=!force&&settings.baseline&&(!practiceSync||settings.etag===settings.practiceEtag)?settings.etag:null;
+    const response=await cloudRead(signal,current);
+    if(response.status===304)return {};
     if(response.status===404)return {empty:true};
     if(!response.ok)throw cloudError(response);
     const etag=response.headers.get('etag');
@@ -454,8 +490,10 @@
    retries=0;
    if(!defer){activity('本机已保存，等待备份…');queueAuto();}
   }
-  upload.onclick=()=>task('正在加密并上传…',async()=>{
-   await readCloud();await uploadCloud();
+  upload.onclick=()=>task('正在检查云端是否有更新…',async()=>{
+   await readCloud();
+   status.textContent='正在加密本机资料…';activity(status.textContent);
+   await uploadCloud();
    status.textContent='云端上传完成，可在另一台设备查看。';activity(status.textContent);
   });
   pull.onclick=()=>task('正在连接云端，最多等待 45 秒…',async()=>{

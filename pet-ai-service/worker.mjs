@@ -224,12 +224,13 @@ export default {
    const data=await bodyJSON(req,1024,{allowPlain:true}),token=data?.token;
    if(typeof token!=='string'||!hexPattern.test(token))return send(fail(401,'请重新登录以启用文件同步。'));
    try{
+    const etag=typeof data.etag==='string'&&/^"[a-f0-9]+"$/i.test(data.etag)?data.etag:null;
     return await env.FILE_SYNC.fetch(new Request(new URL(syncFilesPath,req.url),{
-     headers:{Origin:origin,Authorization:'Bearer '+token}
+     headers:{Origin:origin,Authorization:'Bearer '+token,...(etag&&{'If-None-Match':etag})}
     }));
    }catch{return send(fail(503,'文件同步服务暂时不可用。'));}
   }
-  if(path===syncFilesPath){
+  if(path===syncFilesPath||path===syncFilesPath+'/chunk'){
    if(!env.FILE_SYNC)return send(fail(503,'文件同步服务暂时不可用。'));
    try{return await env.FILE_SYNC.fetch(req);}catch{return send(fail(503,'文件同步服务暂时不可用。'));}
   }

@@ -92,6 +92,32 @@ const restored=await request('GET');
 const [restoredPdf]=await core.unpack(await restored.blob(),owner,keys.key);
 assert.deepEqual(restoredPdf.metadata.questions,record.metadata.questions);
 assert.deepEqual(await restoredPdf.answers[0].blob.arrayBuffer(),await bigAnswer.arrayBuffer());
+const baseTag=restored.headers.get('etag');
+const partBytes=512*1024,partCount=Math.ceil(largerPackage.size/partBytes);
+const uploadId='c'.repeat(32);
+async function part(index,{token=keys.token,id=uploadId,expected=baseTag}={}){
+ const data=Buffer.from(await largerPackage.slice(index*partBytes,(index+1)*partBytes).arrayBuffer()).toString('base64');
+ return worker.fetch(new Request('https://example.invalid/v1/files/chunk',{method:'POST',
+  headers:{Origin:origin,'Content-Type':'text/plain'},body:JSON.stringify({token,id,expected,index,size:largerPackage.size,data})
+ }),env);
+}
+assert.equal((await request('GET',{headers:{'If-None-Match':baseTag}})).status,304);
+assert.equal((await part(0,{token:'0'.repeat(64)})).status,403);
+assert.equal((await part(0,{expected:previousETag})).status,412);
+assert.equal((await part(0)).status,202);
+assert.equal((await part(0)).status,202);
+assert.equal((await part(0,{id:'d'.repeat(32)})).status,409);
+assert.equal((await request('PUT',{body:largerPackage,headers:{...largeHeaders,'If-Match':baseTag}})).status,409);
+const beforeCommit=await request('GET');
+assert.equal(beforeCommit.headers.get('etag'),baseTag);
+await beforeCommit.arrayBuffer();
+vaultState.vault=new SyncVault({storage:vaultState.storage});
+for(let index=1;index<partCount-1;index++)assert.equal((await part(index)).status,202);
+const committed=await part(partCount-1);
+assert.equal(committed.status,204);
+assert.equal((await part(partCount-1)).headers.get('etag'),committed.headers.get('etag'));
+const committedBackup=await request('GET');
+assert.deepEqual(await committedBackup.arrayBuffer(),await largerPackage.arrayBuffer());
 env['SYNC_VAULT_'+otherKeys.vault.toUpperCase()]='enabled';
 assert.equal((await request('GET',{token:otherKeys.token})).status,404);
 const originalVault=await request('GET');
@@ -104,9 +130,9 @@ for(const match of fs.readFileSync(new URL('../docs/file-sync.js',import.meta.ur
 console.log('File sync: complete encrypted round trips, changed snapshots, wrong students/keys, tamper detection, private storage authentication and conditional updates passed.');
 
 // Two independent browser profiles: export on device one and recover using device two.
-function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost}={}){
+function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost,dropChunkResponse}={}){
  const data=new Map(initial.map(item=>[item.metadata.id,structuredClone(item)]));
- const storage=new Map(),controls=new Map(),downloads=[],relayAttempts=[];
+ const storage=new Map(),controls=new Map(),downloads=[],relayAttempts=[],chunkAttempts=[];
  const timers=new Map(),events=new Map();let sequence=0,rendered=0,offline=false,slowGet,slowGetStarted;
  if(syncCode)storage.set('chapterlab-file-sync-v1:'+owner,JSON.stringify({code:syncCode,...savedSettings}));
  let remembered=null;
@@ -115,8 +141,8 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
   return controls.get(id);
  }
  const context=vm.createContext({ChapterLabFileSyncCore:core,ChapterLabPracticeSync:practiceModel,ChapterLabSyncFolder:folderAPI,ChapterLabCloudAI:loginSync,showDirectoryPicker:folder?async()=>folder:undefined,document:{getElementById:control,createElement:()=>({}),addEventListener:(name,fn)=>events.set(name,fn)},
-  setTimeout(fn,ms){const id=++sequence;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);},addEventListener:(name,fn)=>events.set(name,fn),
-  AbortController,URL,location:{hostname:'example.test'},fetch:async(url,{method,headers,body,signal}={})=>{
+  setTimeout(fn,ms){const id=++sequence;if(ms===800||ms===1600)queueMicrotask(fn);else timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);},addEventListener:(name,fn)=>events.set(name,fn),
+  AbortController,URL,btoa,location:{hostname:'example.test'},fetch:async(url,{method,headers,body,signal}={})=>{
    if(offline)throw Error('Offline');
    if(url==='file-sync-config.json')return {ok:true,json:async()=>({endpoint:cloud?'https://example.invalid':''})};
    if(new URL(url).pathname==='/v1/files/read'){
@@ -126,8 +152,15 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
     assert.equal(method,'POST');
     assert.deepEqual(Object.keys(headers),['Content-Type']);
     assert.match(headers['Content-Type'],/^text\/plain/);
-    const {token}=JSON.parse(body);
-    return worker.fetch(new Request('https://example.invalid/v1/files',{headers:{Origin:origin,Authorization:'Bearer '+token}}),env);
+    const {token,etag}=JSON.parse(body);
+    return worker.fetch(new Request('https://example.invalid/v1/files',{headers:{Origin:origin,Authorization:'Bearer '+token,...(etag&&{'If-None-Match':etag})}}),env);
+   }
+   if(new URL(url).pathname==='/v1/files/chunk'){
+    const {id,index}=JSON.parse(body);
+    chunkAttempts.push({id,index});
+    const response=await worker.fetch(new Request(url,{method,headers:{...headers,Origin:origin},body}),env);
+    if(dropChunkResponse===index&&chunkAttempts.filter(part=>part.index===index).length===1)return new Response(null,{status:503});
+    return response;
    }
    if(method==='GET'&&slowGet)return new Promise((_,reject)=>{
     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});slowGetStarted();
@@ -144,7 +177,7 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
   async restore(owner,item,replace){const original=data.get(item.metadata.id);if(original&&(!replace||original.metadata.syncRevision!==replace.revision||!replace.allowed()))return false;data.set(item.metadata.id,structuredClone(item));return true;}
  },download:(blob,name)=>downloads.push({blob,name}),onRestored(){rendered++;}});
  const fire=([id,{fn}])=>{timers.delete(id);return fn();};
- return {control,downloads,data,sync,unlock:context.ChapterLabFileSync.unlock,rendered:()=>rendered,storage,relayAttempts,setOffline(value){offline=value;},setSlowGet(value){
+ return {control,downloads,data,sync,unlock:context.ChapterLabFileSync.unlock,rendered:()=>rendered,storage,relayAttempts,chunkAttempts,setOffline(value){offline=value;},setSlowGet(value){
   slowGet=value;return value?new Promise(resolve=>{slowGetStarted=resolve;}):undefined;
  },event(name){events.get(name)?.();},fireTimer(ms){
   const pending=[...timers].find(([,timer])=>timer.ms===ms);
@@ -401,3 +434,14 @@ await fallbackTablet.unlock(password);await fallbackTablet.flush();
 assert.deepEqual(fallbackTablet.relayAttempts,['unreachable.test','relay.invalid']);
 assert.equal(fallbackTablet.data.get(id).answers[0].filename,'answer.png');
 console.log('Student login sync: original vault association and full restore with only a valid login password passed.');
+
+vaults.clear();
+const uploadingTablet=device([{...record,answers:[{...record.answers[0],blob:bigAnswer}]}],null,{cloud:true,syncCode:code,dropChunkResponse:1});
+uploadingTablet.sync.start();await uploadingTablet.flush();
+assert.deepEqual(uploadingTablet.chunkAttempts.map(part=>part.index),[0,1,1,2]);
+assert.equal(new Set(uploadingTablet.chunkAttempts.map(part=>part.id)).size,1);
+assert.match(uploadingTablet.control('fileSyncActivity').textContent,/云端备份完成/);
+const receivingDevice=device([],null,{cloud:true,syncCode:code});
+receivingDevice.sync.start();await receivingDevice.flush();
+assert.deepEqual(await receivingDevice.data.get(id).answers[0].blob.arrayBuffer(),await bigAnswer.arrayBuffer());
+console.log('Chunked tablet backup: an interrupted response retries only its segment and preserves the previous backup until commit.');

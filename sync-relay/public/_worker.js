@@ -1,5 +1,5 @@
 const site='https://hankgao15888.github.io';
-const paths=new Set(['/v1/session','/v1/sync/key','/v1/files','/v1/files/read']);
+const paths=new Set(['/v1/session','/v1/sync/key','/v1/files','/v1/files/read','/v1/files/chunk']);
 const job=/^\/v1\/jobs\/[a-f0-9-]{36}$/;
 
 export default {
