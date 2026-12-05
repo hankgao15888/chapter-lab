@@ -4,7 +4,7 @@
   const $=id=>root.document.getElementById(id),core=root.ChapterLabFileSyncCore;
   const dialog=$('fileSyncDialog'),status=$('fileSyncStatus'),keyInput=$('fileSyncCode');
   const select=$('fileSyncDocument'),importInput=$('fileSyncImport');
-  const upload=$('fileSyncPush'),pull=$('fileSyncPull');
+  const upload=$('fileSyncPush'),pull=$('fileSyncPull'),skip=$('fileSyncSkip');
   const folderAPI=root.ChapterLabSyncFolder;
   const hasFolderPicker=typeof root.showDirectoryPicker==='function'&&Boolean(folderAPI);
   const folderSelect=$('fileSyncFolderPackage');
@@ -12,6 +12,7 @@
   const controls=['fileSyncNew','fileSyncUse','fileSyncReveal','fileSyncCopy','fileSyncExport'];
   let account,settings={},endpoint='',cryptoKeys=null,busy=false,initializing,endpointChecked=false;
   let edits=0,savedEdits=0,timer,autoRequested=false,lastCheck=0,retries=0;
+  let skipDownload;
   const activity=message=>{$('fileSyncActivity').textContent=message;};
   const practiceSnapshot=()=>{
    const records=practiceSync?.snapshot();
@@ -31,6 +32,7 @@
    keyInput.disabled=busy;
    upload.disabled=busy||!endpoint||!cryptoKeys||(select.options.length<2&&!practiceSnapshot());
    pull.disabled=busy||!endpoint||!cryptoKeys;
+   skip.hidden=!skipDownload;
    $('fileSyncVault').textContent=cryptoKeys?.vault||'请先设置同步密钥。';
    $('fileSyncCopyVault').disabled=busy||!cryptoKeys;
    $('fileSyncFolderPick').disabled=busy||!hasFolderPicker;
@@ -45,7 +47,10 @@
    if(busy)return;
    busy=true;updateControls();status.textContent=message;
    try{await work();}
-   catch(error){status.textContent=error.name==='AbortError'?'已取消选择。':error.message||'同步未完成，请稍后重试。';}
+   catch(error){
+    status.textContent=error.name==='AbortError'?'已取消选择。':error.message||'同步未完成，请稍后重试。';
+    if(error.cloudConnection)activity(status.textContent);
+   }
    finally{busy=false;updateControls();if(autoRequested){autoRequested=false;queueAuto(250);}}
   }
   async function listFiles(){
@@ -106,9 +111,11 @@
   }
   async function loadEndpoint(){
    if(!endpointChecked)try{
-     const response=await root.fetch('file-sync-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});
-     if(response.ok){
-      const config=await response.json();
+     const config=await cloudTransfer(async signal=>{
+      const response=await root.fetch('file-sync-config.json',{cache:'no-store',signal});
+      return response.ok?response.json():null;
+     },5000);
+     if(config){
       if(config.endpoint){
        const url=new URL(config.endpoint);
        const localhost=['localhost','127.0.0.1','[::1]'].includes(url.hostname)&&['localhost','127.0.0.1','[::1]'].includes(root.location.hostname);
@@ -125,7 +132,9 @@
    keyInput.type='password';$('fileSyncReveal').textContent='显示密钥';
    return task('正在读取同步设置…',async()=>{
     await initialize();await loadEndpoint();await listFiles();await refreshWithSavedPermission();
-    status.textContent=cryptoKeys?'可导出同步包，或导入另一台设备的同步包。':'请先生成密钥，或填入原设备的同步密钥。';
+    status.textContent=cryptoKeys?
+     (endpoint&&$('fileSyncActivity').textContent)||'可导出同步包，或导入另一台设备的同步包。':
+     '请先生成密钥，或填入原设备的同步密钥。';
    });
   };
   $('fileSyncNew').onclick=()=>task('正在生成密钥…',async()=>{
@@ -221,9 +230,39 @@
    if(blob.size<40)throw Error('同步包还未下载完整，请等坚果云同步完成后重试。');
    status.textContent=await restorePack(blob);await reloadViews();
   });
-  function cloudRequest(method,options={}){
-   const {headers={},...rest}=options;
-   return root.fetch(endpoint,{method,cache:'no-store',signal:AbortSignal.timeout(120000),...rest,
+  async function cloudTransfer(operation,wait,{cancellable=false}={}){
+   const controller=new root.AbortController();
+   let timeout,stopReason;
+   function deadline(ms,message){
+    root.clearTimeout(timeout);
+    timeout=root.setTimeout(()=>{stopReason=message;controller.abort();},ms);
+   }
+   if(cancellable){
+    skipDownload=()=>{
+     autoRequested=false;
+     root.clearTimeout(timer);
+     stopReason='已跳过本次云端检查。可继续使用本机资料，稍后点「下载到此设备」。';
+     controller.abort();
+    };
+    updateControls();
+   }
+   deadline(wait,'连接云端超时。可继续使用本机资料，稍后再试。');
+   try{
+    const result=await operation(controller.signal,()=>deadline(120000,'云端文件传输超时，请换网络后再试。'));
+    if(stopReason)throw Error(stopReason);
+    return result;
+   }catch(error){
+    const message=stopReason||(error instanceof TypeError?'暂时连不上云端。可继续使用本机资料，稍后再试。':'');
+    if(message)throw Object.assign(Error(message),{cloudConnection:true});
+    throw error;
+   }finally{
+    root.clearTimeout(timeout);
+    if(cancellable){skipDownload=null;updateControls();}
+   }
+  }
+  skip.onclick=()=>skipDownload?.();
+  function cloudRequest(method,{signal,headers={},body}={}){
+   return root.fetch(endpoint,{method,cache:'no-store',signal,body,
     headers:{...headers,Authorization:'Bearer '+cryptoKeys.token}});
   }
   function cloudError(response){
@@ -237,7 +276,7 @@
    const baseline=await core.signatures(snapshots,account);
    const body=await core.pack(snapshots,account,cryptoKeys.key,practice);
    const conditions=settings.etag?{'If-Match':settings.etag}:{'If-None-Match':'*'};
-   const response=await cloudRequest('PUT',{body,headers:{...conditions,'Content-Type':'application/octet-stream'}});
+   const response=await cloudTransfer(signal=>cloudRequest('PUT',{signal,body,headers:{...conditions,'Content-Type':'application/octet-stream'}}),120000);
    if(!response.ok)throw cloudError(response);
    const etag=response.headers.get('etag');
    if(!etag)throw Error('文件已上传，但未读取到云端版本。下次请先下载再上传。');
@@ -246,18 +285,26 @@
    return true;
   }
   async function readCloud(force=false){
-   const response=await cloudRequest('GET');
-   if(response.status===404){
+   const {empty,etag,blob}=await cloudTransfer(async(signal,allowDownload)=>{
+    const response=await cloudRequest('GET',{signal});
+    if(response.status===404)return {empty:true};
+    if(!response.ok)throw cloudError(response);
+    const etag=response.headers.get('etag');
+    if(!etag){await response.body?.cancel();throw Error('无法确认云端文件版本，请稍后重试。');}
+    if(!force&&etag===settings.etag&&settings.baseline&&(!practiceSync||etag===settings.practiceEtag)){
+     await response.body?.cancel();return {};
+    }
+    allowDownload();
+    status.textContent='正在下载云端备份…';activity(status.textContent);
+    return {etag,blob:await response.blob()};
+   },12000,{cancellable:true});
+   if(empty){
     if(settings.etag)writeSettings({...settings,etag:'',practiceEtag:'',baseline:{}});
     return {empty:true,summary:'云端还没有文件。请在原设备打开网站完成备份。'};
    }
-   if(!response.ok)throw cloudError(response);
-   const etag=response.headers.get('etag');
-   if(!etag)throw Error('无法确认云端文件版本，请稍后重试。');
-   if(!force&&etag===settings.etag&&settings.baseline&&(!practiceSync||etag===settings.practiceEtag)){
-    await response.body?.cancel();return {summary:'云端资料已是最新。'};
-   }
-   const {snapshots,practice}=await core.unpackBundle(await response.blob(),account,cryptoKeys.key);
+   if(!blob)return {summary:'云端资料已是最新。'};
+   status.textContent='正在解密并恢复资料…';activity(status.textContent);
+   const {snapshots,practice}=await core.unpackBundle(blob,account,cryptoKeys.key);
    let result;
    try{result=await core.mergeCloud(store,account,snapshots,settings.baseline,canReplace);}
    catch(error){await reloadViews().catch(()=>{});throw error;}
@@ -276,7 +323,7 @@
      if(!endpointChecked){activity('暂时连不上云端，资料仍在本机。');status.textContent='恢复联网后会重试。';return;}
      if(!endpoint){activity('');status.textContent='可使用坚果云或同步包迁移资料。';return;}
      if(!cryptoKeys){activity('换设备时，在「文件同步」填写原来的密钥即可自动恢复。');status.textContent='请填入原设备的同步密钥，或首次使用时生成。';return;}
-     activity('正在读取云端资料…');
+     status.textContent='正在连接云端检查资料…';activity(status.textContent);
      const remote=await readCloud();
      if((settings.pending||edits>savedEdits||remote.empty)&&(practiceSnapshot()||(await store.list(account)).length)){
       activity('正在加密备份到云端…');
@@ -286,7 +333,7 @@
      activity(status.textContent);retries=0;
     }catch(error){
      if(error.retryable&&retries++<3){activity('等待另一台设备同步完成…');queueAuto(1800);}
-     else activity(error.name==='TimeoutError'||error instanceof TypeError?'暂时连不上云端，资料仍在本机。':error.message);
+     else if(!error.cloudConnection)activity(error.message);
      throw error;
     }
    });
@@ -305,7 +352,7 @@
    await readCloud();await uploadCloud();
    status.textContent='云端上传完成，可在另一台设备查看。';activity(status.textContent);
   });
-  pull.onclick=()=>task('正在下载并解密…',async()=>{
+  pull.onclick=()=>task('正在连接云端…',async()=>{
    status.textContent=(await readCloud(true)).summary;activity(status.textContent);
   });
   dialog.addEventListener('close',()=>{keyInput.type='password';});

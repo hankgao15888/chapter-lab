@@ -103,7 +103,7 @@ console.log('File sync: complete encrypted round trips, changed snapshots, wrong
 function device(initial,folder=null,{syncCode,cloud=false,practiceSync,savedSettings}={}){
  const data=new Map(initial.map(item=>[item.metadata.id,structuredClone(item)]));
  const storage=new Map(),controls=new Map(),downloads=[];
- const timers=new Map(),events=new Map();let sequence=0,rendered=0,offline=false;
+ const timers=new Map(),events=new Map();let sequence=0,rendered=0,offline=false,slowGet,slowGetStarted;
  if(syncCode)storage.set('chapterlab-file-sync-v1:'+owner,JSON.stringify({code:syncCode,...savedSettings}));
  let remembered=null;
  function control(id){
@@ -111,10 +111,13 @@ function device(initial,folder=null,{syncCode,cloud=false,practiceSync,savedSett
   return controls.get(id);
  }
  const context=vm.createContext({ChapterLabFileSyncCore:core,ChapterLabPracticeSync:practiceModel,ChapterLabSyncFolder:folderAPI,showDirectoryPicker:folder?async()=>folder:undefined,document:{getElementById:control,createElement:()=>({}),addEventListener:(name,fn)=>events.set(name,fn)},
-  setTimeout(fn){const id=++sequence;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},addEventListener:(name,fn)=>events.set(name,fn),
-  AbortSignal,URL,location:{hostname:'example.test'},fetch:async(url,{method,headers,body}={})=>{
+  setTimeout(fn,ms){const id=++sequence;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);},addEventListener:(name,fn)=>events.set(name,fn),
+  AbortController,URL,location:{hostname:'example.test'},fetch:async(url,{method,headers,body,signal}={})=>{
    if(offline)throw Error('Offline');
    if(url==='file-sync-config.json')return {ok:true,json:async()=>({endpoint:cloud?'https://example.invalid':''})};
+   if(method==='GET'&&slowGet)return new Promise((_,reject)=>{
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});slowGetStarted();
+   });
    return worker.fetch(new Request(url,{method,headers:{...headers,Origin:origin,...(body?{'Content-Length':String(body.size)}:{})},body}),env);
   },
   localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},confirm:()=>true});
@@ -126,8 +129,14 @@ function device(initial,folder=null,{syncCode,cloud=false,practiceSync,savedSett
   async getSyncDirectory(){return remembered;},
   async restore(owner,item,replace){const original=data.get(item.metadata.id);if(original&&(!replace||original.metadata.syncRevision!==replace.revision||!replace.allowed()))return false;data.set(item.metadata.id,structuredClone(item));return true;}
  },download:(blob,name)=>downloads.push({blob,name}),onRestored(){rendered++;}});
- return {control,downloads,data,sync,rendered:()=>rendered,storage,setOffline(value){offline=value;},event(name){events.get(name)?.();},async flush(){
-  let count=0;while(timers.size){assert(count++<8,'Scheduled sync must settle');const [id,fn]=timers.entries().next().value;timers.delete(id);await fn();}
+ const fire=([id,{fn}])=>{timers.delete(id);return fn();};
+ return {control,downloads,data,sync,rendered:()=>rendered,storage,setOffline(value){offline=value;},setSlowGet(value){
+  slowGet=value;return value?new Promise(resolve=>{slowGetStarted=resolve;}):undefined;
+ },event(name){events.get(name)?.();},fireTimer(ms){
+  const pending=[...timers].find(([,timer])=>timer.ms===ms);
+  assert(pending,'Expected timer '+ms);return fire(pending);
+ },async flush(){
+  let count=0;while(timers.size){assert(count++<8,'Scheduled sync must settle');await fire(timers.entries().next().value);}
  }};
 }
 const source=device([record]),target=device([]);
@@ -235,6 +244,32 @@ recovered.sync.start();await recovered.flush();
 assert.equal(recovered.data.size,2,'A returning device restores both versions without opening the sync dialog');
 assert.equal(recovered.data.get(id).answers[0].filename,'new-answer.png');
 console.log('Automatic cloud sync: initial backup, one-time key setup, startup restore, revision updates, offline retry, and conflict preservation passed.');
+
+const tablet=device([],null,{cloud:true,syncCode:code});
+const waitingForGet=tablet.setSlowGet(true);
+tablet.sync.start();
+const checking=tablet.fireTimer(0);
+await Promise.race([waitingForGet,checking.then(()=>{throw Error('The stalled request never started.');})]);
+await tablet.control('fileSyncOpen').onclick();
+assert.equal(tablet.control('fileSyncDialog').open,true);
+assert.equal(tablet.control('fileSyncSkip').hidden,false);
+assert.equal(tablet.control('fileSyncUse').disabled,true);
+tablet.control('fileSyncSkip').onclick();
+await checking;
+assert.match(tablet.control('fileSyncStatus').textContent,/已跳过本次云端检查/);
+assert.equal(tablet.control('fileSyncUse').disabled,false);
+assert.equal(tablet.control('fileSyncImport').disabled,false);
+assert.equal(tablet.control('fileSyncSkip').hidden,true);
+const retry=tablet.control('fileSyncPull').onclick();
+tablet.fireTimer(12000);
+await retry;
+assert.match(tablet.control('fileSyncStatus').textContent,/连接云端超时/);
+assert.equal(tablet.data.size,0);
+tablet.setSlowGet(false);
+await tablet.control('fileSyncPull').onclick();
+assert.equal(tablet.data.get(id).answers[0].filename,'new-answer.png');
+assert.match(tablet.control('fileSyncActivity').textContent,/云端同步完成/);
+console.log('Tablet sync: configuration without AbortSignal.timeout, skipping a stalled automatic check, connection timeout and manual restore passed.');
 
 function practiceFor(student='alice',seed={}){
  const disk=new Map(Object.entries(seed));
