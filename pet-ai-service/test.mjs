@@ -128,8 +128,8 @@ const desk=new AIDesk({storage},env,{now:()=>now,fetcher:async(url)=>{
  assert.equal(url,'https://raw.githubusercontent.com/hankgao15888/chapter-lab/main/docs/accounts-index.json');return Response.json(index);
 }});
 env.AI_DESK={getByName:()=>({fetch:req=>desk.fetch(req)})};
-const call=(path,method='GET',{name,token,body,from=origin}={})=>worker.fetch(new Request(base+path,{method,headers:{
- Origin:from,'Content-Type':'application/json',...(token&&{Authorization:'Bearer '+token}),'CF-Connecting-IP':name==='Bob'?'192.0.2.2':'192.0.2.1'
+const call=(path,method='GET',{name,token,body,from=origin,plain=false}={})=>worker.fetch(new Request(base+path,{method,headers:{
+ Origin:from,'Content-Type':plain?'text/plain;charset=UTF-8':'application/json',...(token&&{Authorization:'Bearer '+token}),'CF-Connecting-IP':name==='Bob'?'192.0.2.2':'192.0.2.1'
 },body:body&&JSON.stringify(body)}),env);
 const signin=(name,p=password)=>call('/v1/session','POST',{name,body:{name,password:p}});
 assert.equal((await call('/v1/jobs/'+randomUUID())).status,401);
@@ -155,6 +155,11 @@ assert.equal((await call(keyPath,'PUT',{...aliceAuth,body:{envelope:encrypted,va
 assert.equal((await call(keyPath,'PUT',{...aliceAuth,body:{envelope:encrypted,vaultToken:vault.token}})).status,200);
 const persisted=await (await call(keyPath,'GET',aliceAuth)).json();
 assert.equal(await fileCore.openCode(persisted.envelope,password,pdfOwner),syncCode);
+const tabletLogin=await (await call('/v1/session','POST',{plain:true,body:{name:'Alice',password}})).json();
+assert.deepEqual(tabletLogin.syncEnvelope,encrypted);
+assert.equal((await call('/v1/files/read','POST',{plain:true,body:{token:vault.token}})).status,404);
+assert.equal((await call('/v1/files/read','POST',{plain:true,body:{token:'0'.repeat(64)}})).status,403);
+assert.equal((await call('/v1/files/read','POST',{plain:true,body:{token:vault.token},from:'https://other.test'})).status,403);
 await assert.rejects(fileCore.openCode(persisted.envelope,'incorrect',pdfOwner));
 await assert.rejects(fileCore.openCode(persisted.envelope,password,'b'.repeat(64)));
 assert.equal((await call(keyPath,'GET',bobAuth)).status,404);

@@ -139,7 +139,9 @@
       endpointChecked=true;
      }
    }catch{}
-   $('fileSyncCloudState').textContent=endpoint?'原电脑首次关联后，其他设备用同一学员账号登录即可自动恢复。每次备份最多 80 MB。':endpointChecked?'云端存储尚未开通。':'暂时无法读取云端配置。';
+   $('fileSyncCloudState').textContent=endpoint?
+    (settings.loginLinked?'学员账号已关联，同账号登录后会自动恢复。':'原电脑首次关联后，其他设备用同一学员账号登录即可自动恢复。')+' 每次备份最多 80 MB。':
+    endpointChecked?'云端存储尚未开通。':'暂时无法读取云端配置。';
   }
   $('fileSyncOpen').onclick=()=>{
    if(dialog.open)return;
@@ -245,7 +247,7 @@
    if(blob.size<40)throw Error('同步包还未下载完整，请等坚果云同步完成后重试。');
    status.textContent=await restorePack(blob);await reloadViews();
   });
-  async function cloudTransfer(operation,wait,{cancellable=false}={}){
+  async function cloudTransfer(operation,wait,{cancellable=false,connectError='连接云端超时。可继续使用本机资料，稍后再试。'}={}){
    const controller=new root.AbortController();
    let timeout,stopReason,skipped=false,downloading=false;
    function deadline(ms,message){
@@ -262,7 +264,7 @@
     };
     updateControls();
    }
-   deadline(wait,'连接云端超时。可继续使用本机资料，稍后再试。');
+   deadline(wait,connectError);
    try{
     const result=await operation(controller.signal,()=>{
      downloading=true;deadline(120000,'云端文件传输超时，请换网络后再试。');
@@ -280,6 +282,12 @@
   }
   skip.onclick=()=>skipDownload?.();
   function cloudRequest(method,{signal,headers={},body}={}){
+   if(method==='GET'&&route&&route===root.ChapterLabCloudAI?.syncEndpoint()){
+    return root.fetch(new URL('/v1/files/read',route),{
+     method:'POST',cache:'no-store',signal,credentials:'omit',redirect:'error',
+     headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({token:cryptoKeys.token})
+    });
+   }
    return root.fetch(route||endpoint,{method,cache:'no-store',signal,body,redirect:'error',
     headers:{...headers,Authorization:'Bearer '+cryptoKeys.token}});
   }
@@ -292,14 +300,18 @@
     activity('正在关联学员账号的同步资料…');
     const request=(method,body)=>cloudTransfer(signal=>cloud.request('/v1/sync/key',{
      method,signal,...(body&&{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-    }),18000);
-    const response=await request('GET');
-    const existing=await response.json();
-    if(!response.ok&&response.status!==404)throw Error(existing.error||'暂时无法获取学员的同步资料。');
+    }),18000,{connectError:'连接学员同步服务超时，请稍后重新登录。'});
+    let envelope=await cloud.loginSyncEnvelope?.();
+    if(envelope===undefined){
+     const response=await request('GET');
+     const existing=await response.json();
+     if(!response.ok&&response.status!==404)throw Error(existing.error||'暂时无法获取学员的同步资料。');
+     envelope=response.ok?existing.envelope:null;
+    }
     const original=core.validCode(settings.code||'')?settings.code.toLowerCase():'';
     let code;
-    if(response.ok){
-     try{code=await core.openCode(existing.envelope,password,account);}
+    if(envelope){
+     try{code=await core.openCode(envelope,password,account);}
      catch{if(!original)throw Error('当前密码无法解锁原同步资料，请在保留原密钥的电脑上重新登录。');}
     }
     if(code&&original&&code!==original)throw Error('本机与学员账号的同步资料不同。请在原电脑核对原同步密钥。');

@@ -8,7 +8,7 @@ const registryMirror='https://raw.githubusercontent.com/hankgao15888/chapter-lab
 const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const hexPattern=/^[a-f0-9]{64}$/;
 const jobPath=/^\/v1\/jobs\/([^/]+)$/;
-const syncKeyPath='/v1/sync/key',syncFilesPath='/v1/files';
+const syncKeyPath='/v1/sync/key',syncFilesPath='/v1/files',syncReadPath='/v1/files/read';
 const msDay=86400000,msSession=12*3600000,msRetention=3600000,msInference=630000;
 export const modelByTier={standard:'@cf/mistralai/mistral-small-3.1-24b-instruct',deep:'@cf/qwen/qwen3.8-27b'};
 const tokenLimits={standard:[1400,1900],deep:[2300,2800]};
@@ -43,8 +43,10 @@ async function passwordRecord(records,password,student,revoked){
  }
  return null;
 }
-async function bodyJSON(req,max){
- if(!/^application\/json(?:;|$)/i.test(req.headers.get('Content-Type')||'')||Number(req.headers.get('Content-Length'))>max||!req.body)return null;
+async function bodyJSON(req,max,{allowPlain=false}={}){
+ const type=req.headers.get('Content-Type')||'';
+ const validType=/^application\/json(?:;|$)/i.test(type)||(allowPlain&&/^text\/plain(?:;|$)/i.test(type));
+ if(!validType||Number(req.headers.get('Content-Length'))>max||!req.body)return null;
  const reader=req.body.getReader(),decoder=new TextDecoder();let length=0,text='';
  try{
   while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>max){await reader.cancel();return null;}text+=decoder.decode(value,{stream:true});}
@@ -212,6 +214,21 @@ export default {
   if(from===origin)headers['Access-Control-Allow-Origin']=origin;
   if(path==='/health'&&method==='GET'&&(!from||from===origin))return send(json({service:'chapter-lab-cloud-ai',ready:Boolean(env.AI),version:2,longSolutions:true,solutionRevision:3,loginSync:Boolean(env.FILE_SYNC)}));
   if(from!==origin)return send(fail(403,'仅允许 Chapter Lab 网站连接。'));
+  if(path===syncReadPath){
+   if(method==='OPTIONS'){
+    Object.assign(headers,{'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'});
+    return send(new Response(null,{status:204}));
+   }
+   if(method!=='POST')return send(fail(405,'不支持这种操作。'));
+   if(!env.FILE_SYNC)return send(fail(503,'文件同步服务暂时不可用。'));
+   const data=await bodyJSON(req,1024,{allowPlain:true}),token=data?.token;
+   if(typeof token!=='string'||!hexPattern.test(token))return send(fail(401,'请重新登录以启用文件同步。'));
+   try{
+    return await env.FILE_SYNC.fetch(new Request(new URL(syncFilesPath,req.url),{
+     headers:{Origin:origin,Authorization:'Bearer '+token}
+    }));
+   }catch{return send(fail(503,'文件同步服务暂时不可用。'));}
+  }
   if(path===syncFilesPath){
    if(!env.FILE_SYNC)return send(fail(503,'文件同步服务暂时不可用。'));
    try{return await env.FILE_SYNC.fetch(req);}catch{return send(fail(503,'文件同步服务暂时不可用。'));}
@@ -261,7 +278,7 @@ export class AIDesk{
   if(alarm===null||alarm>time)await this.storage.setAlarm(time);
  }
  async login(req){
-  const data=await bodyJSON(req,2048),name=nameText(data?.name),password=data?.password;
+  const data=await bodyJSON(req,2048,{allowPlain:true}),name=nameText(data?.name),password=data?.password;
   if(!name||typeof password!=='string'||!password||password.length>128)return fail(400,'请输入学员名和密码。');
   const now=this.now(),ip=await sha(req.headers.get('CF-Connecting-IP')||'unknown'),bucket='attempt:'+ip;
   const allowed=await this.storage.transaction(async tx=>{
@@ -279,7 +296,8 @@ export class AIDesk{
   if(!fingerprint)return fail(401,'学员名或密码不正确，或密码已被撤销。');
   const token=hex(crypto.getRandomValues(new Uint8Array(32)));
   await this.storage.put('session:'+await sha(token),{student,fingerprint,expires:now+msSession});
-  return json({token});
+  const syncRecord=await this.storage.get('sync-key:'+student);
+  return json({token,syncEnvelope:syncRecord?.envelope||null});
  }
  async syncKey(req,session){
   const key='sync-key:'+session.student;

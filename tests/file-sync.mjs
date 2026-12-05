@@ -115,6 +115,13 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
   AbortController,URL,location:{hostname:'example.test'},fetch:async(url,{method,headers,body,signal}={})=>{
    if(offline)throw Error('Offline');
    if(url==='file-sync-config.json')return {ok:true,json:async()=>({endpoint:cloud?'https://example.invalid':''})};
+   if(new URL(url).pathname==='/v1/files/read'){
+    assert.equal(method,'POST');
+    assert.deepEqual(Object.keys(headers),['Content-Type']);
+    assert.match(headers['Content-Type'],/^text\/plain/);
+    const {token}=JSON.parse(body);
+    return worker.fetch(new Request('https://example.invalid/v1/files',{headers:{Origin:origin,Authorization:'Bearer '+token}}),env);
+   }
    if(method==='GET'&&slowGet)return new Promise((_,reject)=>{
     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});slowGetStarted();
    });
@@ -354,9 +361,9 @@ assert.deepEqual(historyBundle.practice,offlinePractice.snapshot());
 console.log('Offline tablet recovery: complete encrypted bundle, existing practice merge, and export without PDFs passed.');
 
 let associatedEnvelope;
-const loginSync={enabled:()=>true,syncEndpoint:()=> 'https://relay.invalid/v1/files',async request(path,{method,body}){
+const loginSync={enabled:()=>true,syncEndpoint:()=> 'https://relay.invalid/v1/files',loginSyncEnvelope:async()=>associatedEnvelope||null,async request(path,{method,body}){
  assert.equal(path,'/v1/sync/key');
- if(method==='GET')return Response.json({envelope:associatedEnvelope},{status:associatedEnvelope?200:404});
+ assert.equal(method,'PUT','The fresh login response already includes the encrypted sync key');
  const payload=JSON.parse(body);
  assert.equal(payload.vaultToken,keys.token);
  assert(!body.includes(code));
@@ -374,6 +381,7 @@ await linkedTablet.unlock(password);await linkedTablet.flush();
 assert.equal(linkedTablet.data.get(id).answers[0].filename,'answer.png');
 assert.deepEqual(pairedPractice.state,legacy);
 assert.equal(JSON.parse([...linkedTablet.storage.values()][0]).loginLinked,true);
+assert.match(linkedTablet.control('fileSyncCloudState').textContent,/学员账号已关联/);
 const wrongPassword=device([],null,{cloud:true,loginSync});
 await wrongPassword.unlock('wrong');await wrongPassword.flush();
 assert.equal(wrongPassword.data.size,0);
