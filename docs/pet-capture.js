@@ -102,7 +102,7 @@
     if(width<24||height<24)throw Error('请在题目区域内框选完整题目。');
     const render=root.html2canvas;
     if(!render)throw Error('截图组件未加载，请刷新后重试。');
-    const shot=await render(target,{x:x-base.left,y:y-base.top,width,height,scale:Math.min(2,1800/Math.max(width,height)),backgroundColor:'#ffffff',logging:false,useCORS:true,imageTimeout:4000,ignoreElements:el=>Boolean(el.closest('[data-pet-capture-ui], #studyAssistant'))});
+    const shot=await render(target,{x:x-base.left,y:y-base.top,width,height,scale:Math.min(2,2400/Math.max(width,height)),backgroundColor:'#ffffff',logging:false,useCORS:true,imageTimeout:4000,ignoreElements:el=>Boolean(el.closest('[data-pet-capture-ui], #studyAssistant'))});
     if(request!==serial)return;
     image=shot;preview.width=shot.width;preview.height=shot.height;preview.getContext('2d').drawImage(shot,0,0);
     previewHost.hidden=false;root.ChapterLabZoom.update(previewHost,'fit');

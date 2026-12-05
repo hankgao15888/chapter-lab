@@ -38,11 +38,64 @@ const recoveredSilent=await solveQuestion({image:jpeg,tier:'deep'},{AI:{async ru
  silentCalls++;
  assert.equal(options.chat_template_kwargs.enable_thinking,false);
  if(silentCalls===1)return {choices:[{message:{content:null},finish_reason:'length'}]};
- assert.equal(options.max_completion_tokens,2600);
+ assert.equal(options.max_completion_tokens,2800);
  return {choices:[{message:{content:JSON.stringify(providerAnswer)},finish_reason:'stop'}]};
 }}},{reserveContinuation:async moreRoom=>{assert.equal(moreRoom,true);return true;}});
 assert.equal(recoveredSilent.solution,providerAnswer.solution);
 assert.equal(silentCalls,2);
+const response=(answer,finish_reason='stop')=>({choices:[{message:{content:JSON.stringify(answer)},finish_reason}]});
+let imageCalls=0;
+const screenshotAnswer=await solveQuestion({image:jpeg,tier:'standard'},{AI:{async run(model,request){
+ assert.equal(request.messages[1].content[0].image_url.url,jpeg);
+ assert.match(request.messages[0].content,/以截图为准/);
+ if(++imageCalls===1)return {response:{...providerAnswer,solution:'没有提供具体的 A-Level 题目文本。',explanations:[]}};
+ assert.equal(model,modelByTier.deep);
+ assert.match(request.messages[1].content[1].text,/直接看图/);
+ return response(providerAnswer);
+}}});
+assert.equal(imageCalls,2);
+assert.equal(screenshotAnswer.solution,providerAnswer.solution);
+
+const parts=['(a) 第一问','(b) 第二问','(c) 第三问','(d) 第四问','(e) 第五问'];
+const plannedProgress=[];
+let longCalls=0;
+const mockLongAI={async run(model,request){
+ assert.equal(model,modelByTier.deep);
+ assert.equal(request.messages[1].content[0].image_url.url,jpeg);
+ const instruction=request.messages[1].content[1].text;
+ switch(++longCalls){
+  case 1:
+   assert.match(request.messages[0].content,/不要解题/);
+   return response({parts});
+  case 2:
+   assert.match(instruction,/\(a\) 第一问\n\(b\) 第二问/);
+   return response({...providerAnswer,solution:'(a) 解答一。'},'length');
+  case 3:
+   assert.match(instruction,/只写尚未完成/);
+   return response({...providerAnswer,solution:'(b) 解答二。'});
+  case 4:
+   assert.match(instruction,/\(c\) 第三问\n\(d\) 第四问/);
+   assert.match(instruction,/\(b\) 解答二。/);
+   return response({...providerAnswer,solution:'(c) 解答三。'});
+  case 5:
+   assert.match(instruction,/补齐以下小问[^\n]*\n\(d\) 第四问/);
+   return response({...providerAnswer,solution:'(d) 解答四。'});
+  case 6:
+   assert.match(instruction,/\(e\) 第五问/);
+   return response({...providerAnswer,solution:'(e) 解答五。'});
+  default:throw Error('Unexpected model call');
+ }
+}};
+const whole=await solveQuestion({image:jpeg,tier:'long'},{AI:mockLongAI},{onProgress:async progress=>plannedProgress.push(progress)});
+assert.equal(whole.solution,'(a) 解答一。\n(b) 解答二。\n(c) 解答三。\n(d) 解答四。\n(e) 解答五。');
+assert.equal(whole.solutionNote,undefined);
+assert.equal(whole.explanations.length,1);
+assert.equal(plannedProgress.length,4);
+longCalls=0;
+const partialLong=await solveQuestion({image:jpeg,tier:'long'},{AI:mockLongAI},{reserveContinuation:async()=>longCalls<2});
+assert.equal(partialLong.solution,'(a) 解答一。');
+assert.match(partialLong.solutionNote,/剩余额度不足/);
+
 const entries=new Map();let armed=null,chain=Promise.resolve(),now=Date.now(),modelCalls=0;
 const storage={
  async get(key){return structuredClone(entries.get(key));},
@@ -59,15 +112,15 @@ const env={AI_PER_STUDENT:'4',AI_DEEP_PER_STUDENT:'1',AI_DAILY_BUDGET:'1050',AI:
  if(model===modelByTier.standard){
   assert.equal(request.messages[1].content[0].image_url.url,jpeg);
   assert.match(request.messages[0].content,/中间运算/);
-  assert.equal(request.max_tokens,1300);
+  assert.equal(request.max_tokens,1400);
   assert.deepEqual(request.guided_json.required,['solution','approach','knowledge','explanations']);
-  return {response:providerAnswer};
+  return {response:providerAnswer,usage:{prompt_tokens:1200,completion_tokens:900}};
  }
  assert.equal(model,modelByTier.deep);
  assert.equal(request.messages[1].content[0].image_url.url,jpeg);
  assert.equal(request.chat_template_kwargs.enable_thinking,false);
- assert.equal(request.max_completion_tokens,2000);
- return {choices:[{message:{content:JSON.stringify(providerAnswer)},finish_reason:'stop'}]};
+ assert.equal(request.max_completion_tokens,2300);
+ return {...response(providerAnswer),usage:{neurons:700}};
 }}};
 const desk=new AIDesk({storage},env,{now:()=>now,fetcher:async(url)=>{
  if(url===origin+'/chapter-lab/accounts-index.json')return new Response('',{status:403});
@@ -99,13 +152,15 @@ assert.deepEqual(await open().read(),{status:'running'});
 assert(armed!==null);
 armed=null;await desk.alarm();
 assert.equal(modelCalls,1);
+assert.equal(entries.get('quota-v2').reserved,84);
 assert(!entries.has('input:'+id));
 assert.deepEqual(await open().read(),{status:'done',answer:{...providerAnswer,explanationNote:''}});
 assert.deepEqual(await open().submit({...selection,tier:'deep'}),{status:'running'});
 armed=null;await desk.alarm();
 assert.equal(modelCalls,2);
+assert.equal(entries.get('quota-v2').reserved,784);
 assert.deepEqual(await open().read(),{status:'done',answer:{...providerAnswer,explanationNote:''}});
-await assert.rejects(open().submit({...selection,tier:'deep'}),/难题详解次数/);
+await assert.rejects(open().submit({...selection,tier:'long'}),/难题详解和长题合计次数/);
 assert.deepEqual(await open().submit(selection),{status:'running'});
 assert.notEqual(id,saved.get('cloud-alice'));
 assert.deepEqual(await open().cancel(),{status:'cancelled'});

@@ -213,6 +213,6 @@ npm test
 学员密码不会发送给 ntfy。浏览器只发布匿名学员名摘要、随机盐、PBKDF2 哈希、迭代次数和创建时间；中继会接收访问 IP、页面地址及基础浏览器信息。GitHub Actions 读取这些匿名验证记录并公开归档到 `docs/accounts-index.json`。学员名与密码用于跨设备页面门禁，并非政府或考试局实名认证；练习、错题和聊天内容不会进入账号索引。
 
 
-桌宠 AI 使用本机运行的 Qwen3-VL 2B，不再调用浏览器的 Google 模型。Windows x64 的启动方法见 [本地 AI 使用说明](local-ai/README.md)。本站不会把题目发到云端。
+桌宠支持云端和 Windows 本机解题。云端模式把已确认的截图和可用的题目文字交给 Cloudflare Workers AI。选择「多小问 / 整题详解」可一次提交整道长题，桌宠会显示后台进度、逐问解题过程和知识点。本机模式使用 Qwen3-VL 2B，在电脑上处理截图。[云端 AI 说明](pet-ai-service/README.md) · [Windows 本机启动说明](local-ai/README.md)
 
 桌宠对话框里的「框选网站题目」只截取 Chapter Lab 内可见区域，不请求桌面共享权限。核对预览后点「开始解题」。某些外部图片可能无法截入；若预览缺图，请先加载原题再试。

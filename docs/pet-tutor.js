@@ -1,6 +1,8 @@
 (function(root){
  'use strict';
  const local='http://127.0.0.1:18769';
+ const cloudModes=['standard','deep','long'];
+ const modeButtons={standard:'开始题目快解',deep:'开始难题详解',long:'开始整题详解'};
  async function request(path,{fetcher=root.fetch,signal,...init}={}){
   try{return await fetcher(local+path,{...init,signal,credentials:'omit',redirect:'error',cache:'no-store',targetAddressSpace:'loopback'});}
   catch(error){if(signal?.aborted)throw error;throw Error('连不上本机 AI。请启动 Chapter Lab 本地 AI，并允许网站访问本机网络。');}
@@ -14,14 +16,16 @@
  function encodeQuestion({image,text,tier}){
   if(!image?.width||!image.height||typeof image.toDataURL!=='function')throw Error('请先框选并确认题目截图。');
   let canvas=image;
-  const scale=Math.min(1,1400/Math.max(image.width,image.height),Math.sqrt(1000000/(image.width*image.height)));
+  const cloud=cloudModes.includes(tier);
+  const scale=Math.min(1,(cloud?2400:1400)/Math.max(image.width,image.height),Math.sqrt((cloud?1800000:1000000)/(image.width*image.height)));
   if(scale<1){
    canvas=root.document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
    const ctx=canvas.getContext('2d',{alpha:false});ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
   }
-  const jpeg=canvas.toDataURL('image/jpeg',.9);
-  if(jpeg.length>2700000)throw Error('截图太大，请只框选一道题或一个小问。');
-  return JSON.stringify({image:jpeg,text:String(text||'').slice(0,3500),...(tier==='deep'&&{tier})});
+  let jpeg=canvas.toDataURL('image/jpeg',.9);
+  if(jpeg.length>2700000)jpeg=canvas.toDataURL('image/jpeg',.78);
+  if(jpeg.length>2700000)throw Error('截图文件过大，请重新框选，去掉题目四周无关的内容。');
+  return JSON.stringify({image:jpeg,text:String(text||'').slice(0,3500),...(cloud&&{tier})});
  }
  async function readResponse(response){
   let value;try{value=await response.json();}catch{throw Error('本机 AI 没有返回完整数据，请重试。');}
@@ -61,7 +65,7 @@
    const task=await readResponse(response);
    if(task.status==='done')return {status:task.status,answer:readAnswer(task.answer)};
    if(task.status==='failed'&&typeof task.error==='string')return {status:task.status,error:task.error,...(oldLengthError(task.error)&&{oldLengthResult:true})};
-   if(task.status==='running'||task.status==='cancelled')return {status:task.status};
+   if(task.status==='running'||task.status==='cancelled')return {status:task.status,...(typeof task.progress==='string'&&{progress:task.progress})};
    throw Error('本机 AI 返回的任务状态无法识别。');
   }
   return {
@@ -89,7 +93,7 @@
  const taskClient=mode=>clients[mode==='local'?'local':'cloud'];
  function chooseMode(next){
   if(next===mode)return;
-  if(!['local','standard','deep'].includes(next)||!taskClient(next)||action||task?.status==='running')throw Error('请在当前任务完成或取消后切换。');
+  if((next!=='local'&&!cloudModes.includes(next))||!taskClient(next)||action||task?.status==='running')throw Error('请在当前任务完成或取消后切换。');
   const nextClient=taskClient(next);
   mode=next;
   if(client!==nextClient){client=nextClient;++revision;task=null;connection='';}
@@ -109,7 +113,7 @@
   try{
    const current=await client.read();
    if(mark!==revision)return;
-   if(task?.status!=='running'||current?.status!=='running'||connection){
+   if(task?.status!=='running'||current?.status!=='running'||task?.progress!==current?.progress||connection){
     task=current??(task?.status==='running'?{status:'failed',error:'任务已过期或服务已重新启动，请重新框选题目。'}:null);
     connection='';renderViews();
    }
@@ -156,7 +160,7 @@
    clients={local:createTaskClient({key,storage})};
    if(root.ChapterLabCloudAI?.enabled()){
     clients.cloud=createTaskClient({key:key+':cloud',storage,transport:root.ChapterLabCloudAI.request});
-    try{const stored=storage.getItem(modeKey);mode=['local','deep'].includes(stored)?stored:'standard';}catch{mode='standard';}
+    try{const stored=storage.getItem(modeKey);mode=stored==='local'||cloudModes.includes(stored)?stored:'standard';}catch{mode='standard';}
    }
    client=taskClient(mode);
    root.addEventListener('pageshow',refresh);
@@ -172,7 +176,7 @@
   }
   function render(){
    if(modeNotice)modeNotice.hidden=mode==='local';
-   if(clients.cloud)button.textContent=mode==='deep'?'开始难题详解':mode==='standard'?'开始题目快解':follow?'开始解题':'让桌宠解题';
+   if(clients.cloud)button.textContent=modeButtons[mode]||(follow?'开始解题':'让桌宠解题');
    const running=task?.status==='running',thinking=running||action==='submit';
    button.disabled=Boolean(action||running);
    panel.hidden=!visible||!Boolean(task||action||notice||connection);
@@ -187,7 +191,7 @@
    const add=(tag,value)=>{const el=root.document.createElement(tag);el.textContent=value;result.append(el);return el;};
    if(action==='submit')bubble.textContent='正在提交题目…';
    else if(action==='cancel')bubble.textContent='正在取消任务…';
-   else if(running)bubble.textContent=(mode!=='local'?'云端 AI':'本机 AI')+' 正在后台解题。收起桌宠后，回来可查看进度和结果。';
+   else if(running)bubble.textContent=task.progress||(mode!=='local'?'云端 AI':'本机 AI')+' 正在后台解题。收起桌宠后，回来可查看进度和结果。';
    else if(task?.status==='done'){
     bubble.textContent=task.answer.solutionNote?'已保留生成的解析':'解题过程整理好了';
     paintAnswer(task.answer,add);
@@ -202,7 +206,7 @@
   button.onclick=async()=>{
    const selection=getSelection();if(!selection||action||task?.status==='running')return;
    visible=true;notice='';
-   await change('submit',()=>client.submit({...selection,tier:mode==='deep'?'deep':undefined}),message=>{notice=message;});
+   await change('submit',()=>client.submit({...selection,tier:mode}),message=>{notice=message;});
    if(notice)void refresh();
   };
   views.add(render);render();void refresh();

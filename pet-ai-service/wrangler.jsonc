@@ -6,7 +6,7 @@
  "compatibility_date": "2026-11-25",
  "observability": { "enabled": false },
  "ai": { "binding": "AI" },
- "vars": { "AI_PER_STUDENT": "8", "AI_DEEP_PER_STUDENT": "2", "AI_DAILY_BUDGET": "9000" },
+ "vars": { "AI_PER_STUDENT": "20", "AI_DEEP_PER_STUDENT": "6", "AI_DAILY_BUDGET": "9800" },
  "durable_objects": { "bindings": [{ "name": "AI_DESK", "class_name": "AIDesk" }] },
  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AIDesk"] }]
 }
