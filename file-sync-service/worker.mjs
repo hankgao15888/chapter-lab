@@ -26,7 +26,8 @@ export default{
   const token=request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
   if(!token)return respond(401);
   const vault=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)));
-  if(!env.SYNC_VAULTS?.split(',').map(item=>item.trim()).includes(vault))return respond(403);
+  const individuallyEnabled=env['SYNC_VAULT_'+vault.toUpperCase()]==='enabled';
+  if(!individuallyEnabled&&!env.SYNC_VAULTS?.split(',').some(item=>item.trim()===vault))return respond(403);
   if(request.method!=='GET'&&request.method!=='PUT')return respond(405);
   if(request.method==='PUT'){
    const length=Number(request.headers.get('Content-Length'));
