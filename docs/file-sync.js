@@ -297,7 +297,7 @@
     allowDownload();
     status.textContent='正在下载云端备份…';activity(status.textContent);
     return {etag,blob:await response.blob()};
-   },12000,{cancellable:true});
+   },force?45000:12000,{cancellable:true});
    if(empty){
     if(settings.etag)writeSettings({...settings,etag:'',practiceEtag:'',baseline:{}});
     return {empty:true,summary:'云端还没有文件。请在原设备打开网站完成备份。'};
@@ -352,7 +352,7 @@
    await readCloud();await uploadCloud();
    status.textContent='云端上传完成，可在另一台设备查看。';activity(status.textContent);
   });
-  pull.onclick=()=>task('正在连接云端…',async()=>{
+  pull.onclick=()=>task('正在连接云端，最多等待 45 秒…',async()=>{
    status.textContent=(await readCloud(true)).summary;activity(status.textContent);
   });
   dialog.addEventListener('close',()=>{keyInput.type='password';});

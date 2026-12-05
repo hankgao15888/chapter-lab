@@ -260,8 +260,15 @@ assert.match(tablet.control('fileSyncStatus').textContent,/已跳过本次云端
 assert.equal(tablet.control('fileSyncUse').disabled,false);
 assert.equal(tablet.control('fileSyncImport').disabled,false);
 assert.equal(tablet.control('fileSyncSkip').hidden,true);
-const retry=tablet.control('fileSyncPull').onclick();
+tablet.event('online');
+const waitingForAutomatic=tablet.setSlowGet(true);
+const automaticRetry=tablet.fireTimer(300);
+await Promise.race([waitingForAutomatic,automaticRetry.then(()=>{throw Error('The stalled automatic retry never started.');})]);
 tablet.fireTimer(12000);
+await automaticRetry;
+assert.match(tablet.control('fileSyncStatus').textContent,/连接云端超时/);
+const retry=tablet.control('fileSyncPull').onclick();
+tablet.fireTimer(45000);
 await retry;
 assert.match(tablet.control('fileSyncStatus').textContent,/连接云端超时/);
 assert.equal(tablet.data.size,0);
