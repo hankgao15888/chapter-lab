@@ -8,6 +8,7 @@ const registryMirror='https://raw.githubusercontent.com/hankgao15888/chapter-lab
 const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const hexPattern=/^[a-f0-9]{64}$/;
 const jobPath=/^\/v1\/jobs\/([^/]+)$/;
+const syncKeyPath='/v1/sync/key',syncFilesPath='/v1/files';
 const msDay=86400000,msSession=12*3600000,msRetention=3600000,msInference=630000;
 export const modelByTier={standard:'@cf/mistralai/mistral-small-3.1-24b-instruct',deep:'@cf/qwen/qwen3.8-27b'};
 const tokenLimits={standard:[1400,1900],deep:[2300,2800]};
@@ -209,12 +210,16 @@ export default {
   const from=req.headers.get('Origin'),headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',Vary:'Origin'};
   const send=response=>new Response(response.body,{status:response.status,headers:{...Object.fromEntries(response.headers),...headers}});
   if(from===origin)headers['Access-Control-Allow-Origin']=origin;
-  if(path==='/health'&&method==='GET'&&(!from||from===origin))return send(json({service:'chapter-lab-cloud-ai',ready:Boolean(env.AI),version:2,longSolutions:true,solutionRevision:3}));
+  if(path==='/health'&&method==='GET'&&(!from||from===origin))return send(json({service:'chapter-lab-cloud-ai',ready:Boolean(env.AI),version:2,longSolutions:true,solutionRevision:3,loginSync:Boolean(env.FILE_SYNC)}));
   if(from!==origin)return send(fail(403,'仅允许 Chapter Lab 网站连接。'));
+  if(path===syncFilesPath){
+   if(!env.FILE_SYNC)return send(fail(503,'文件同步服务暂时不可用。'));
+   try{return await env.FILE_SYNC.fetch(req);}catch{return send(fail(503,'文件同步服务暂时不可用。'));}
+  }
   const id=jobPath.exec(path)?.[1];
-  if(path!=='/v1/session'&&!(id&&idPattern.test(id)))return send(fail(404,'路径不存在。'));
+  if(path!=='/v1/session'&&path!==syncKeyPath&&!(id&&idPattern.test(id)))return send(fail(404,'路径不存在。'));
   if(method==='OPTIONS'){
-   Object.assign(headers,{'Access-Control-Allow-Methods':'GET, POST, DELETE','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'});
+   Object.assign(headers,{'Access-Control-Allow-Methods':path===syncKeyPath?'GET, PUT, OPTIONS':'GET, POST, DELETE','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'});
    return send(new Response(null,{status:204}));
   }
   if(!env.AI)return send(fail(503,'云端 AI 尚未开通。'));
@@ -276,6 +281,34 @@ export class AIDesk{
   await this.storage.put('session:'+await sha(token),{student,fingerprint,expires:now+msSession});
   return json({token});
  }
+ async syncKey(req,session){
+  const key='sync-key:'+session.student;
+  if(req.method==='GET'){
+   const stored=await this.storage.get(key);
+   return stored?json({envelope:stored.envelope}):fail(404,'请先在保存了原同步密钥的电脑上登录一次。');
+  }
+  if(req.method!=='PUT')return fail(405,'不支持这种操作。');
+  if(!this.env.FILE_SYNC)return fail(503,'文件同步服务暂时不可用。');
+  const data=await bodyJSON(req,2048),envelope=data?.envelope,token=data?.vaultToken;
+  if(typeof token!=='string'||!hexPattern.test(token)||envelope?.version!==1||
+   typeof envelope.salt!=='string'||!/^[a-f0-9]{32}$/.test(envelope.salt)||
+   typeof envelope.iv!=='string'||!/^[a-f0-9]{24}$/.test(envelope.iv)||
+   typeof envelope.ciphertext!=='string'||!/^[a-f0-9]{96}$/.test(envelope.ciphertext))return fail(400,'同步密钥资料不完整。');
+  const vault=await sha(token);
+  // Confirm access to the original vault before recording the encrypted key.
+  const probe=await this.env.FILE_SYNC.fetch(new Request(new URL(syncFilesPath,req.url),{
+   headers:{Origin:origin,Authorization:'Bearer '+token}
+  }));
+  void probe.body?.cancel().catch(()=>{});
+  if(probe.status===401||probe.status===403)return fail(403,'原同步存储还未开通，请使用原电脑上已开通的密钥。');
+  if(!probe.ok&&probe.status!==404)return fail(503,'暂时无法检查原同步存储，请稍后重新登录。');
+  return this.storage.transaction(async tx=>{
+   const existing=await tx.get(key);
+   if(existing&&existing.vault!==vault)return fail(409,'此学员已关联另一组同步资料。请在原电脑上核对原有密钥。');
+   await tx.put(key,{vault,envelope:{version:1,salt:envelope.salt,iv:envelope.iv,ciphertext:envelope.ciphertext}});
+   return json({linked:true});
+  });
+ }
  async fetch(req){
   const path=new URL(req.url).pathname,method=req.method;
   try{
@@ -284,6 +317,7 @@ export class AIDesk{
    if(!token||!hexPattern.test(token))return fail(401,'请重新登录以使用云端 AI。');
    const session=await this.guard(token);
    if(!session)return fail(401,'云端 AI 登录已到期或账号已停用。');
+   if(path===syncKeyPath)return await this.syncKey(req,session);
    if(!id||!idPattern.test(id))return fail(404,'路径不存在。');
    const key='job:'+id,now=this.now();
    if(method==='POST'){

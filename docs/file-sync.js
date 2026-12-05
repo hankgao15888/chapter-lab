@@ -1,5 +1,6 @@
 (function(root){
  'use strict';
+ let activeUnlock;
  function create({store,owner,download,onRestored,canReplace,practiceSync}){
   const $=id=>root.document.getElementById(id),core=root.ChapterLabFileSyncCore;
   const dialog=$('fileSyncDialog'),status=$('fileSyncStatus'),keyInput=$('fileSyncCode');
@@ -13,7 +14,7 @@
   const controls=['fileSyncNew','fileSyncUse','fileSyncReveal','fileSyncCopy','fileSyncExport'];
   let account,settings={},endpoint='',cryptoKeys=null,busy=false,initializing,endpointChecked=false;
   let edits=0,savedEdits=0,timer,autoRequested=false,lastCheck=0,retries=0;
-  let skipDownload;
+  let skipDownload,linking=false,loginCode,loginNotice='',route;
   const activity=message=>{$('fileSyncActivity').textContent=message;};
   const practiceSnapshot=()=>{
    const records=practiceSync?.snapshot();
@@ -138,7 +139,7 @@
       endpointChecked=true;
      }
    }catch{}
-   $('fileSyncCloudState').textContent=endpoint?'开通后自动同步。新设备只需设置一次原来的同步密钥。每次备份最多 80 MB。':endpointChecked?'云端存储尚未开通。可以用同步包迁移到其它设备。':'暂时无法读取云端配置，仍可使用同步包。';
+   $('fileSyncCloudState').textContent=endpoint?'原电脑首次关联后，其他设备用同一学员账号登录即可自动恢复。每次备份最多 80 MB。':endpointChecked?'云端存储尚未开通。':'暂时无法读取云端配置。';
   }
   $('fileSyncOpen').onclick=()=>{
    if(dialog.open)return;
@@ -246,7 +247,7 @@
   });
   async function cloudTransfer(operation,wait,{cancellable=false}={}){
    const controller=new root.AbortController();
-   let timeout,stopReason;
+   let timeout,stopReason,skipped=false,downloading=false;
    function deadline(ms,message){
     root.clearTimeout(timeout);
     timeout=root.setTimeout(()=>{stopReason=message;controller.abort();},ms);
@@ -255,6 +256,7 @@
     skipDownload=()=>{
      autoRequested=false;
      root.clearTimeout(timer);
+     skipped=true;
      stopReason='已跳过本次云端检查。可继续使用本机资料，稍后点「下载到此设备」。';
      controller.abort();
     };
@@ -262,12 +264,14 @@
    }
    deadline(wait,'连接云端超时。可继续使用本机资料，稍后再试。');
    try{
-    const result=await operation(controller.signal,()=>deadline(120000,'云端文件传输超时，请换网络后再试。'));
+    const result=await operation(controller.signal,()=>{
+     downloading=true;deadline(120000,'云端文件传输超时，请换网络后再试。');
+    });
     if(stopReason)throw Error(stopReason);
     return result;
    }catch(error){
     const message=stopReason||(error instanceof TypeError?'暂时连不上云端。可继续使用本机资料，稍后再试。':'');
-    if(message)throw Object.assign(Error(message),{cloudConnection:true});
+    if(message)throw Object.assign(Error(message),{cloudConnection:true,tryOriginal:!skipped&&!downloading});
     throw error;
    }finally{
     root.clearTimeout(timeout);
@@ -276,12 +280,51 @@
   }
   skip.onclick=()=>skipDownload?.();
   function cloudRequest(method,{signal,headers={},body}={}){
-   return root.fetch(endpoint,{method,cache:'no-store',signal,body,
+   return root.fetch(route||endpoint,{method,cache:'no-store',signal,body,redirect:'error',
     headers:{...headers,Authorization:'Bearer '+cryptoKeys.token}});
   }
+  async function useLoginKey(password){
+   const cloud=root.ChapterLabCloudAI;
+   if(linking||!cloud?.enabled())return;
+   linking=true;loginNotice='';
+   try{
+    await initialize();
+    activity('正在关联学员账号的同步资料…');
+    const request=(method,body)=>cloudTransfer(signal=>cloud.request('/v1/sync/key',{
+     method,signal,...(body&&{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    }),18000);
+    const response=await request('GET');
+    const existing=await response.json();
+    if(!response.ok&&response.status!==404)throw Error(existing.error||'暂时无法获取学员的同步资料。');
+    const original=core.validCode(settings.code||'')?settings.code.toLowerCase():'';
+    let code;
+    if(response.ok){
+     try{code=await core.openCode(existing.envelope,password,account);}
+     catch{if(!original)throw Error('当前密码无法解锁原同步资料，请在保留原密钥的电脑上重新登录。');}
+    }
+    if(code&&original&&code!==original)throw Error('本机与学员账号的同步资料不同。请在原电脑核对原同步密钥。');
+    if(!code&&original){
+     const {token}=await core.keys(original,account);
+     const envelope=await core.sealCode(original,password,account);
+     const linked=await request('PUT',{envelope,vaultToken:token});
+     if(!linked.ok)throw Error((await linked.json()).error||'暂时无法关联原同步资料。');
+     code=original;
+    }
+    if(code)loginCode=code;
+    else loginNotice='请先在保留原同步设置的电脑上用学员名和密码重新登录一次。';
+   }catch(error){loginNotice=error.message||'暂时无法关联学员的云端资料。';}
+   finally{
+    linking=false;
+    if(loginNotice)activity(loginNotice);
+    if(busy)autoRequested=true;else queueAuto(0);
+   }
+  }
+  activeUnlock=useLoginKey;
   function cloudError(response){
    const messages={401:'请重新设置原设备的同步密钥。',403:'当前存储编号未开通。请确认使用原设备的同步密钥，或把存储编号提供给管理员。',409:'另一台设备正在同步，请稍后重试。',412:'云端已有新版本，请稍后重试。',413:'同步包超过云端允许的大小。'};
-   return Object.assign(Error(messages[response.status]||'云端同步未完成，请检查网络后重试。'),{retryable:[409,412].includes(response.status)});
+   return Object.assign(Error(messages[response.status]||'云端同步未完成，请检查网络后重试。'),{
+    retryable:[409,412].includes(response.status),tryOriginal:response.status>=500
+   });
   }
   async function uploadCloud(){
    const epoch=edits,snapshots=await snapshotsFor('');
@@ -298,7 +341,7 @@
    savedEdits=epoch;
    return true;
   }
-  async function readCloud(force=false){
+  async function downloadCloud(force){
    const {empty,etag,blob}=await cloudTransfer(async(signal,allowDownload)=>{
     const response=await cloudRequest('GET',{signal});
     if(response.status===404)return {empty:true};
@@ -312,6 +355,20 @@
     status.textContent='正在下载云端备份…';activity(status.textContent);
     return {etag,blob:await response.blob()};
    },force?45000:12000,{cancellable:true});
+   return {empty,etag,blob};
+  }
+  async function readCloud(force=false){
+   const linked=settings.loginLinked&&root.ChapterLabCloudAI?.syncEndpoint();
+   route=linked||endpoint;
+   let download;
+   try{download=await downloadCloud(force);}
+   catch(error){
+    if(!linked||!endpoint||linked===endpoint||!error.tryOriginal)throw error;
+    route=endpoint;
+    status.textContent='正在尝试原同步地址…';activity(status.textContent);
+    download=await downloadCloud(force);
+   }
+   const {empty,etag,blob}=download;
    if(empty){
     if(settings.etag)writeSettings({...settings,etag:'',practiceEtag:'',baseline:{}});
     return {empty:true,summary:'云端还没有文件。请在原设备打开网站完成备份。'};
@@ -330,14 +387,27 @@
    return {summary};
   }
   async function syncAutomatically(){
+   if(linking)return;
    if(busy){autoRequested=true;return;}
    lastCheck=Date.now();
    return task('正在检查云端资料…',async()=>{
     try{
-     await initialize();await loadEndpoint();
+     await initialize();
+     if(loginCode){
+      const code=loginCode;
+      loginCode=null;
+      if(settings.code&&settings.code.toLowerCase()!==code)throw Error('本机的同步设置已更改，请重新登录核对资料。');
+      const derived=await core.keys(code,account);
+      writeSettings({...settings,code,loginLinked:true});
+      cryptoKeys=derived;keyInput.value=code;
+     }
+     await loadEndpoint();
      if(!endpointChecked){activity('暂时连不上云端，资料仍在本机。');status.textContent='恢复联网后会重试。';return;}
      if(!endpoint){activity('');status.textContent='可使用坚果云或同步包迁移资料。';return;}
-     if(!cryptoKeys){activity('换设备时，在「文件同步」填写原来的密钥即可自动恢复。');status.textContent='请填入原设备的同步密钥，或首次使用时生成。';return;}
+     if(!cryptoKeys){
+      status.textContent=loginNotice||'请先在原电脑登录一次以关联同步资料，然后在这台设备重新登录。';
+      activity(status.textContent);return;
+     }
      status.textContent='正在连接云端检查资料…';activity(status.textContent);
      const remote=await readCloud();
      if((settings.pending||edits>savedEdits||remote.empty)&&(practiceSnapshot()||(await store.list(account)).length)){
@@ -345,7 +415,7 @@
       await uploadCloud();
       status.textContent='云端备份完成，可在另一台设备查看。';
      }else status.textContent=remote.summary;
-     activity(status.textContent);retries=0;
+     activity(loginNotice||status.textContent);retries=0;
     }catch(error){
      if(error.retryable&&retries++<3){activity('等待另一台设备同步完成…');queueAuto(1800);}
      else if(!error.cloudConnection)activity(error.message);
@@ -383,5 +453,5 @@
   }
   return {start,changed};
  }
- root.ChapterLabFileSync={create};
+ root.ChapterLabFileSync={create,unlock:password=>activeUnlock?.(password)};
 })(globalThis);

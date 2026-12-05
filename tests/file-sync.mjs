@@ -100,7 +100,7 @@ for(const match of fs.readFileSync(new URL('../docs/file-sync.js',import.meta.ur
 console.log('File sync: complete encrypted round trips, changed snapshots, wrong students/keys, tamper detection, private storage authentication and conditional updates passed.');
 
 // Two independent browser profiles: export on device one and recover using device two.
-function device(initial,folder=null,{syncCode,cloud=false,practiceSync,savedSettings}={}){
+function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings}={}){
  const data=new Map(initial.map(item=>[item.metadata.id,structuredClone(item)]));
  const storage=new Map(),controls=new Map(),downloads=[];
  const timers=new Map(),events=new Map();let sequence=0,rendered=0,offline=false,slowGet,slowGetStarted;
@@ -110,7 +110,7 @@ function device(initial,folder=null,{syncCode,cloud=false,practiceSync,savedSett
   if(!controls.has(id))controls.set(id,{value:'',options:[],append(option){this.options.push(option);},replaceChildren(){this.options=[];},addEventListener(){},showModal(){this.open=true;}});
   return controls.get(id);
  }
- const context=vm.createContext({ChapterLabFileSyncCore:core,ChapterLabPracticeSync:practiceModel,ChapterLabSyncFolder:folderAPI,showDirectoryPicker:folder?async()=>folder:undefined,document:{getElementById:control,createElement:()=>({}),addEventListener:(name,fn)=>events.set(name,fn)},
+ const context=vm.createContext({ChapterLabFileSyncCore:core,ChapterLabPracticeSync:practiceModel,ChapterLabSyncFolder:folderAPI,ChapterLabCloudAI:loginSync,showDirectoryPicker:folder?async()=>folder:undefined,document:{getElementById:control,createElement:()=>({}),addEventListener:(name,fn)=>events.set(name,fn)},
   setTimeout(fn,ms){const id=++sequence;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);},addEventListener:(name,fn)=>events.set(name,fn),
   AbortController,URL,location:{hostname:'example.test'},fetch:async(url,{method,headers,body,signal}={})=>{
    if(offline)throw Error('Offline');
@@ -130,7 +130,7 @@ function device(initial,folder=null,{syncCode,cloud=false,practiceSync,savedSett
   async restore(owner,item,replace){const original=data.get(item.metadata.id);if(original&&(!replace||original.metadata.syncRevision!==replace.revision||!replace.allowed()))return false;data.set(item.metadata.id,structuredClone(item));return true;}
  },download:(blob,name)=>downloads.push({blob,name}),onRestored(){rendered++;}});
  const fire=([id,{fn}])=>{timers.delete(id);return fn();};
- return {control,downloads,data,sync,rendered:()=>rendered,storage,setOffline(value){offline=value;},setSlowGet(value){
+ return {control,downloads,data,sync,unlock:context.ChapterLabFileSync.unlock,rendered:()=>rendered,storage,setOffline(value){offline=value;},setSlowGet(value){
   slowGet=value;return value?new Promise(resolve=>{slowGetStarted=resolve;}):undefined;
  },event(name){events.get(name)?.();},fireTimer(ms){
   const pending=[...timers].find(([,timer])=>timer.ms===ms);
@@ -352,3 +352,31 @@ const historyBundle=await core.unpackBundle(recordsOnly.downloads[0].blob,owner,
 assert.equal(historyBundle.snapshots.length,0);
 assert.deepEqual(historyBundle.practice,offlinePractice.snapshot());
 console.log('Offline tablet recovery: complete encrypted bundle, existing practice merge, and export without PDFs passed.');
+
+let associatedEnvelope;
+const loginSync={enabled:()=>true,syncEndpoint:()=> 'https://relay.invalid/v1/files',async request(path,{method,body}){
+ assert.equal(path,'/v1/sync/key');
+ if(method==='GET')return Response.json({envelope:associatedEnvelope},{status:associatedEnvelope?200:404});
+ const payload=JSON.parse(body);
+ assert.equal(payload.vaultToken,keys.token);
+ assert(!body.includes(code));
+ associatedEnvelope=payload.envelope;
+ return Response.json({linked:true});
+}};
+vaults.clear();
+const password='student-password-example';
+const linkedDesktop=device([record],null,{cloud:true,syncCode:code,loginSync,practiceSync:offlinePractice});
+await linkedDesktop.unlock(password);await linkedDesktop.flush();
+assert(associatedEnvelope);
+assert.match(linkedDesktop.control('fileSyncActivity').textContent,/备份完成/);
+const pairedPractice=practiceFor(),linkedTablet=device([],null,{cloud:true,loginSync,practiceSync:pairedPractice});
+await linkedTablet.unlock(password);await linkedTablet.flush();
+assert.equal(linkedTablet.data.get(id).answers[0].filename,'answer.png');
+assert.deepEqual(pairedPractice.state,legacy);
+assert.equal(JSON.parse([...linkedTablet.storage.values()][0]).loginLinked,true);
+const wrongPassword=device([],null,{cloud:true,loginSync});
+await wrongPassword.unlock('wrong');await wrongPassword.flush();
+assert.equal(wrongPassword.data.size,0);
+assert.equal(wrongPassword.storage.size,0);
+assert.match(wrongPassword.control('fileSyncActivity').textContent,/无法解锁/);
+console.log('Student login sync: original vault association and full restore with only a valid login password passed.');

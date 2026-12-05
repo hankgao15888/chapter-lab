@@ -6,6 +6,7 @@ import {readdir,readFile} from 'node:fs/promises';
 
 const require=createRequire(import.meta.url);
 const {createTaskClient}=require('../docs/pet-tutor.js');
+const fileCore=require('../docs/file-sync-core.js');
 const reviewed=require('../docs/pet-reviewed.js');
 const origin='https://hankgao15888.github.io',base='https://cloud-tutor.test';
 const sha=text=>createHash('sha256').update(text).digest('hex');
@@ -139,6 +140,30 @@ const bobSession=await (await signin('Bob')).json();
 assert.match(aliceSession.token,/^[a-f0-9]{64}$/);
 assert(!JSON.stringify([...entries]).includes(password));
 assert(!JSON.stringify([...entries]).includes(aliceSession.token));
+const pdfOwner='a'.repeat(64),syncCode=fileCore.newCode(),vault=await fileCore.keys(syncCode,pdfOwner);
+const encrypted=await fileCore.sealCode(syncCode,password,pdfOwner);
+env.FILE_SYNC={async fetch(req){
+ assert.equal(new URL(req.url).pathname,'/v1/files');
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Headers':'Authorization','Access-Control-Allow-Origin':origin}});
+ assert.equal(req.headers.get('Origin'),origin);
+ return new Response(null,{status:req.headers.get('Authorization')==='Bearer '+vault.token?404:403});
+}};
+const keyPath='/v1/sync/key',aliceAuth={token:aliceSession.token},bobAuth={token:bobSession.token};
+assert.equal((await call(keyPath,'GET')).status,401);
+assert.equal((await call(keyPath,'GET',aliceAuth)).status,404);
+assert.equal((await call(keyPath,'PUT',{...aliceAuth,body:{envelope:encrypted,vaultToken:'0'.repeat(64)}})).status,403);
+assert.equal((await call(keyPath,'PUT',{...aliceAuth,body:{envelope:encrypted,vaultToken:vault.token}})).status,200);
+const persisted=await (await call(keyPath,'GET',aliceAuth)).json();
+assert.equal(await fileCore.openCode(persisted.envelope,password,pdfOwner),syncCode);
+await assert.rejects(fileCore.openCode(persisted.envelope,'incorrect',pdfOwner));
+await assert.rejects(fileCore.openCode(persisted.envelope,password,'b'.repeat(64)));
+assert.equal((await call(keyPath,'GET',bobAuth)).status,404);
+assert(!JSON.stringify([...entries]).includes(syncCode));
+assert(!JSON.stringify([...entries]).includes(vault.token));
+assert.equal((await call('/v1/files','GET',{token:vault.token})).status,404);
+const relayOptions=await call('/v1/files','OPTIONS');
+assert.equal(relayOptions.headers.get('Access-Control-Allow-Headers'),'Authorization');
+assert.equal(relayOptions.headers.get('Access-Control-Allow-Origin'),origin);
 
 const saved=new Map();
 const browser={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
@@ -170,6 +195,7 @@ assert.equal((await call('/v1/jobs/'+randomUUID(),'POST',{token:bobSession.token
 
 index.access.disabledAccounts.push(alice.nameHash);now+=61000;
 assert.equal((await call(path,'GET',{token:aliceSession.token})).status,401);
+assert.equal((await call(keyPath,'GET',aliceAuth)).status,401);
 now+=3600000;armed=null;await desk.alarm();
 assert.equal([...entries].filter(([key])=>key.startsWith('job:')||key.startsWith('input:')).length,0);
 const catalog=new URL('../docs/catalog/',import.meta.url);

@@ -15,14 +15,35 @@
  const digest=async bytes=>hexBytes(new Uint8Array(await root.crypto.subtle.digest('SHA-256',bytes)));
  const newCode=()=>hexBytes(root.crypto.getRandomValues(new Uint8Array(32)));
  const validCode=code=>/^[a-f0-9]{64}$/i.test(code);
+ const fromHex=value=>Uint8Array.from(value.match(/../g),byte=>parseInt(byte,16));
  async function keys(code,owner){
   if(!validCode(code))throw new Error('请填写完整的 64 位同步密钥。');
-  const secret=Uint8Array.from(code.match(/../g),value=>parseInt(value,16));
+  const secret=fromHex(code);
   const base=await root.crypto.subtle.importKey('raw',secret,'HKDF',false,['deriveKey','deriveBits']);
   const options={name:'HKDF',hash:'SHA-256',salt:encoder.encode(owner)};
   const key=await root.crypto.subtle.deriveKey({...options,info:encoder.encode('chapterlab-file-sync/encryption/v1')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   const token=hexBytes(new Uint8Array(await root.crypto.subtle.deriveBits({...options,info:encoder.encode('chapterlab-file-sync/authorization/v1')},base,256)));
   return {key,token,vault:await digest(encoder.encode(token))};
+ }
+ const loginContext=owner=>encoder.encode('chapterlab-login-sync-v1\0'+owner);
+ async function passwordKey(password,salt,owner){
+  const subtle=root.crypto.subtle,raw=await subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveKey']);
+  return subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array([...loginContext(owner),...salt]),iterations:310000},
+   raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ }
+ async function sealCode(code,password,owner){
+  if(!validCode(code))throw Error('同步密钥不完整。');
+  const salt=root.crypto.getRandomValues(new Uint8Array(16)),iv=root.crypto.getRandomValues(new Uint8Array(12));
+  const encrypted=await root.crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:loginContext(owner)},
+   await passwordKey(password,salt,owner),fromHex(code));
+  return {version:1,salt:hexBytes(salt),iv:hexBytes(iv),ciphertext:hexBytes(new Uint8Array(encrypted))};
+ }
+ async function openCode(envelope,password,owner){
+  if(envelope?.version!==1||!/^[a-f0-9]{32}$/.test(envelope.salt)||!/^[a-f0-9]{24}$/.test(envelope.iv)||!/^[a-f0-9]{96}$/.test(envelope.ciphertext))throw Error('同步资料格式无效。');
+  const iv=fromHex(envelope.iv);
+  const code=await root.crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:loginContext(owner)},
+   await passwordKey(password,fromHex(envelope.salt),owner),fromHex(envelope.ciphertext));
+  return hexBytes(new Uint8Array(code));
  }
  function safeQuestion(question,pageCount){
   if(!question||typeof question.id!=='string'||!idPattern.test(question.id)||!shortText(question.label,100)||!shortText(question.text,20000))throw Error('同步包中的题目记录不完整。');
@@ -157,6 +178,6 @@
   }
   return result;
  }
- const api={newCode,validCode,keys,pack,unpack,unpackBundle,merge,mergeCloud,signatures,maxBytes};
+ const api={newCode,validCode,keys,sealCode,openCode,pack,unpack,unpackBundle,merge,mergeCloud,signatures,maxBytes};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ChapterLabFileSyncCore=api;
 })(globalThis);

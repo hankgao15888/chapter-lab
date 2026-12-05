@@ -104,6 +104,7 @@ async function main(){
     bindings:[
      {name:'AI',type:'ai'},
      {name:'AI_DESK',type:'durable_object_namespace',class_name:'AIDesk'},
+     ...(config.services||[]).map(({binding,service})=>({name:binding,type:'service',service,environment:'production'})),
      ...Object.entries(config.vars).map(([name,text])=>({name,text,type:'plain_text'}))
     ],
     ...(!existing&&{migrations:{new_tag:'v1',new_sqlite_classes:['AIDesk']}})

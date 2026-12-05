@@ -16,7 +16,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
-  const VERSION = '1.32.9';
+  const VERSION = '1.33.0';
   const ACCOUNTS_KEY = 'chapterlab-device-accounts-v1';
   const SESSION_KEY = 'chapterlab-student-session-v1';
   const ACCESS_CACHE_KEY = 'chapterlab-access-controls-v1';
@@ -443,6 +443,12 @@
     });
   }
 
+  async function finishPasswordLogin(name, password) {
+    root.ChapterLabCloudAI?.login(name, password);
+    await finishUnlock(name, 'cloud');
+    void root.ChapterLabFileSync?.unlock(password);
+  }
+
   async function verifyLocalAccount(account, password) {
     const iterations = Number.isInteger(account.iterations)
       && account.iterations >= 100000
@@ -709,9 +715,9 @@
         await cacheLocalVerifier(localStore, validation.value, passwordInput.value, matchedRecord);
         accounts = readAccounts(localStore);
         updateAccountCount();
-        root.ChapterLabCloudAI?.login(validation.value, passwordInput.value);
+        const password = passwordInput.value;
         passwordInput.value = '';
-        await finishUnlock(validation.value, 'cloud');
+        await finishPasswordLogin(validation.value, password);
       } catch (failure) {
         setError(error, failure.message || '登录失败，请重试。');
       } finally {
@@ -760,10 +766,10 @@
           mode: 'cloud',
           startedAt: Date.now()
         });
-        root.ChapterLabCloudAI?.login(validation.name, passwordInput.value);
+        const password = passwordInput.value;
         passwordInput.value = '';
         confirmation.value = '';
-        await finishUnlock(validation.name, 'cloud');
+        await finishPasswordLogin(validation.name, password);
       } catch (failure) {
         setError(error, failure.message || '无法建立账号，请稍后重试。');
       } finally {
