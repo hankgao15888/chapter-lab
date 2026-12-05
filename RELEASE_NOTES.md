@@ -1,5 +1,5 @@
-平板上的密码同步减少了连接云端的请求次数。登录时会同时取回加密的同步资料，随后自动恢复已备份的 PDF、截题、答案、错题本和练习记录。
+iPad 和 iPhone 登录后优先从 Cloudflare Pages 入口连接同步。遇到连接失败时，网页会尝试其他已配置的入口。
 
-已有的账号关联和云端备份可继续使用。
+备用入口读取同一份私有云端备份。学员继续使用原来的账号密码登录。
 
-[打开 Chapter Lab](https://hankgao15888.github.io/chapter-lab/?v=1.33.1)
+[打开 Chapter Lab](https://hankgao15888.github.io/chapter-lab/?v=1.33.2)

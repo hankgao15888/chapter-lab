@@ -273,7 +273,7 @@
     return result;
    }catch(error){
     const message=stopReason||(error instanceof TypeError?'暂时连不上云端。可继续使用本机资料，稍后再试。':'');
-    if(message)throw Object.assign(Error(message),{cloudConnection:true,tryOriginal:!skipped&&!downloading});
+    if(message)throw Object.assign(Error(message),{cloudConnection:true,tryAnotherRoute:!skipped&&!downloading});
     throw error;
    }finally{
     root.clearTimeout(timeout);
@@ -281,8 +281,12 @@
    }
   }
   skip.onclick=()=>skipDownload?.();
+  function relayRoutes(){
+   const cloud=root.ChapterLabCloudAI;
+   return cloud?.syncEndpoints?.()||[cloud?.syncEndpoint?.()].filter(Boolean);
+  }
   function cloudRequest(method,{signal,headers={},body}={}){
-   if(method==='GET'&&route&&route===root.ChapterLabCloudAI?.syncEndpoint()){
+   if(method==='GET'&&relayRoutes().includes(route)){
     return root.fetch(new URL('/v1/files/read',route),{
      method:'POST',cache:'no-store',signal,credentials:'omit',redirect:'error',
      headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({token:cryptoKeys.token})
@@ -335,7 +339,7 @@
   function cloudError(response){
    const messages={401:'请重新设置原设备的同步密钥。',403:'当前存储编号未开通。请确认使用原设备的同步密钥，或把存储编号提供给管理员。',409:'另一台设备正在同步，请稍后重试。',412:'云端已有新版本，请稍后重试。',413:'同步包超过云端允许的大小。'};
    return Object.assign(Error(messages[response.status]||'云端同步未完成，请检查网络后重试。'),{
-    retryable:[409,412].includes(response.status),tryOriginal:response.status>=500
+    retryable:[409,412].includes(response.status),tryAnotherRoute:response.status>=500
    });
   }
   async function uploadCloud(){
@@ -353,7 +357,7 @@
    savedEdits=epoch;
    return true;
   }
-  async function downloadCloud(force){
+  async function downloadCloud(force,connectionWait){
    const {empty,etag,blob}=await cloudTransfer(async(signal,allowDownload)=>{
     const response=await cloudRequest('GET',{signal});
     if(response.status===404)return {empty:true};
@@ -366,19 +370,23 @@
     allowDownload();
     status.textContent='正在下载云端备份…';activity(status.textContent);
     return {etag,blob:await response.blob()};
-   },force?45000:12000,{cancellable:true});
+   },connectionWait,{cancellable:true});
    return {empty,etag,blob};
   }
   async function readCloud(force=false){
-   const linked=settings.loginLinked&&root.ChapterLabCloudAI?.syncEndpoint();
-   route=linked||endpoint;
+   const linked=settings.loginLinked?relayRoutes():[];
+   const routes=[...new Set([...linked,endpoint].filter(Boolean))];
    let download;
-   try{download=await downloadCloud(force);}
-   catch(error){
-    if(!linked||!endpoint||linked===endpoint||!error.tryOriginal)throw error;
-    route=endpoint;
-    status.textContent='正在尝试原同步地址…';activity(status.textContent);
-    download=await downloadCloud(force);
+   for(const [index,address] of routes.entries()){
+    route=address;
+    const another=index+1<routes.length;
+    try{
+     download=await downloadCloud(force,another?8000:force?45000:12000);
+     break;
+    }catch(error){
+     if(!another||!error.tryAnotherRoute)throw error;
+     status.textContent='正在尝试另一个同步入口…';activity(status.textContent);
+    }
    }
    const {empty,etag,blob}=download;
    if(empty){

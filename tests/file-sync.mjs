@@ -104,9 +104,9 @@ for(const match of fs.readFileSync(new URL('../docs/file-sync.js',import.meta.ur
 console.log('File sync: complete encrypted round trips, changed snapshots, wrong students/keys, tamper detection, private storage authentication and conditional updates passed.');
 
 // Two independent browser profiles: export on device one and recover using device two.
-function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings}={}){
+function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost}={}){
  const data=new Map(initial.map(item=>[item.metadata.id,structuredClone(item)]));
- const storage=new Map(),controls=new Map(),downloads=[];
+ const storage=new Map(),controls=new Map(),downloads=[],relayAttempts=[];
  const timers=new Map(),events=new Map();let sequence=0,rendered=0,offline=false,slowGet,slowGetStarted;
  if(syncCode)storage.set('chapterlab-file-sync-v1:'+owner,JSON.stringify({code:syncCode,...savedSettings}));
  let remembered=null;
@@ -120,6 +120,9 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
    if(offline)throw Error('Offline');
    if(url==='file-sync-config.json')return {ok:true,json:async()=>({endpoint:cloud?'https://example.invalid':''})};
    if(new URL(url).pathname==='/v1/files/read'){
+    const {hostname}=new URL(url);
+    relayAttempts.push(hostname);
+    if(hostname===unavailableHost)return new Response(null,{status:503});
     assert.equal(method,'POST');
     assert.deepEqual(Object.keys(headers),['Content-Type']);
     assert.match(headers['Content-Type'],/^text\/plain/);
@@ -141,7 +144,7 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
   async restore(owner,item,replace){const original=data.get(item.metadata.id);if(original&&(!replace||original.metadata.syncRevision!==replace.revision||!replace.allowed()))return false;data.set(item.metadata.id,structuredClone(item));return true;}
  },download:(blob,name)=>downloads.push({blob,name}),onRestored(){rendered++;}});
  const fire=([id,{fn}])=>{timers.delete(id);return fn();};
- return {control,downloads,data,sync,unlock:context.ChapterLabFileSync.unlock,rendered:()=>rendered,storage,setOffline(value){offline=value;},setSlowGet(value){
+ return {control,downloads,data,sync,unlock:context.ChapterLabFileSync.unlock,rendered:()=>rendered,storage,relayAttempts,setOffline(value){offline=value;},setSlowGet(value){
   slowGet=value;return value?new Promise(resolve=>{slowGetStarted=resolve;}):undefined;
  },event(name){events.get(name)?.();},fireTimer(ms){
   const pending=[...timers].find(([,timer])=>timer.ms===ms);
@@ -391,4 +394,10 @@ await wrongPassword.unlock('wrong');await wrongPassword.flush();
 assert.equal(wrongPassword.data.size,0);
 assert.equal(wrongPassword.storage.size,0);
 assert.match(wrongPassword.control('fileSyncActivity').textContent,/无法解锁/);
+const fallbackTablet=device([],null,{cloud:true,unavailableHost:'unreachable.test',loginSync:{
+ ...loginSync,syncEndpoints:()=>['https://unreachable.test/v1/files','https://relay.invalid/v1/files']
+}});
+await fallbackTablet.unlock(password);await fallbackTablet.flush();
+assert.deepEqual(fallbackTablet.relayAttempts,['unreachable.test','relay.invalid']);
+assert.equal(fallbackTablet.data.get(id).answers[0].filename,'answer.png');
 console.log('Student login sync: original vault association and full restore with only a valid login password passed.');
