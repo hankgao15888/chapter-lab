@@ -4,6 +4,7 @@
   const $=id=>root.document.getElementById(id),core=root.ChapterLabFileSyncCore;
   const dialog=$('fileSyncDialog'),status=$('fileSyncStatus'),keyInput=$('fileSyncCode');
   const select=$('fileSyncDocument'),importInput=$('fileSyncImport');
+  const practiceOnly='practice-only';
   const upload=$('fileSyncPush'),pull=$('fileSyncPull'),skip=$('fileSyncSkip');
   const folderAPI=root.ChapterLabSyncFolder;
   const hasFolderPicker=typeof root.showDirectoryPicker==='function'&&Boolean(folderAPI);
@@ -57,12 +58,17 @@
    const selected=select.value;
    const files=await store.list(account);
    select.replaceChildren();
-   const all=root.document.createElement('option');all.textContent=`全部 ${files.length} 份 PDF`;all.value='';select.append(all);
+   const practice=practiceSnapshot();
+   const all=root.document.createElement('option');all.textContent=`全部 ${files.length} 份 PDF`+(practice?'和练习记录':'');all.value='';select.append(all);
+   if(practice){
+    const item=root.document.createElement('option');item.value=practiceOnly;
+    item.textContent='仅错题本、练习记录和已保存的练习卷';select.append(item);
+   }
    for(const file of files){
     const item=root.document.createElement('option');item.value=file.id;
     item.textContent=file.title+(file.id.includes(':sync-')?'（同步副本）':'');select.append(item);
    }
-   if(files.some(file=>file.id===selected))select.value=selected;
+   select.value=Array.from(select.options).some(item=>item.value===selected)?selected:'';
   }
   async function snapshotsFor(selection){
    const documents=selection?[{id:selection}]:await store.list(account);
@@ -74,14 +80,22 @@
    }
    return snapshots;
   }
-  async function makePack(selection){return core.pack(await snapshotsFor(selection),account,cryptoKeys.key);}
+  async function makePack(selection){
+   const onlyPractice=selection===practiceOnly;
+   const practice=!selection||onlyPractice?practiceSnapshot():null;
+   return core.pack(onlyPractice?[]:await snapshotsFor(selection),account,cryptoKeys.key,practice);
+  }
   async function restorePack(blob){
-   const snapshots=await core.unpack(blob,account,cryptoKeys.key);
+   const {snapshots,practice}=await core.unpackBundle(blob,account,cryptoKeys.key);
+   const restorePractice=Boolean(practice&&practiceSync);
    let result;
-   try{result=await core.merge(store,account,snapshots);}
+   try{
+    result=await core.merge(store,account,snapshots);
+    if(restorePractice)practiceSync.receive(practice);
+   }
    catch(error){await reloadViews().catch(()=>{});throw error;}
-   if(result.added)changed();
-   return `已导入 ${result.added} 份 PDF，跳过 ${result.same} 份相同文件。${result.conflicts?`其中 ${result.conflicts} 份不同版本另存为副本。`:''}`;
+   if(result.added||restorePractice)changed({defer:true});
+   return `已导入 ${result.added} 份 PDF，跳过 ${result.same} 份相同文件。${result.conflicts?`其中 ${result.conflicts} 份不同版本另存为副本。`:''}${restorePractice?'错题本、练习记录和已保存的练习卷也已合并。':''}`;
   }
   async function reloadViews(){await listFiles();await onRestored();}
   async function setCode(code){
@@ -159,7 +173,7 @@
    try{await root.navigator.clipboard.writeText(cryptoKeys.vault);status.textContent='已复制存储编号。开通云端只需要这个编号。';}
    catch{status.textContent='自动复制失败。请选中下方显示的编号手动复制。';}
   });
-  $('fileSyncExport').onclick=()=>task('正在加密 PDF、截图和答案…',async()=>{
+  $('fileSyncExport').onclick=()=>task('正在加密所选资料…',async()=>{
    const encrypted=await makePack(select.value);
    download(encrypted,`chapter-lab-${new Date().toISOString().slice(0,10)}.clsync`);
    status.textContent='已导出加密同步包。在另一设备使用同一学员名和密钥导入即可。';
@@ -311,6 +325,7 @@
    const needsUpload=practiceSync?.receive(practice)??false;
    writeSettings({...settings,etag,baseline:result.baseline,practiceEtag:etag,pending:settings.pending||needsUpload});
    if(result.added||result.updated)await reloadViews();
+   else if(practice)await listFiles();
    const summary=`云端同步完成：新增 ${result.added} 份，更新 ${result.updated} 份 PDF。${practice?'错题和练习记录也已合并。':''}${result.conflicts?`已保留 ${result.conflicts} 份不同版本。`:''}`;
    return {summary};
   }
@@ -341,12 +356,13 @@
   function queueAuto(delay=1500){
    root.clearTimeout(timer);timer=root.setTimeout(syncAutomatically,delay);
   }
-  function changed(){
+  function changed({defer=false}={}){
    edits++;
    if(!cryptoKeys||(endpointChecked&&!endpoint))return;
    try{if(!settings.pending)writeSettings({...settings,pending:true});}
    catch{settings={...settings,pending:true};}
-   retries=0;activity('本机已保存，等待备份…');queueAuto();
+   retries=0;
+   if(!defer){activity('本机已保存，等待备份…');queueAuto();}
   }
   upload.onclick=()=>task('正在加密并上传…',async()=>{
    await readCloud();await uploadCloud();
