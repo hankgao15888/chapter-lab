@@ -153,7 +153,7 @@
   return {id,label:'框选题目',number:null,parts:[{page,...region}],text:String(text||'').slice(0,20000),...classify(text,subject,chapters),type:questionType(text),reviewed:false,manual:true,savedAt:null,notebookStatus:null};
  }
  function questionEntries(records){
-  return records.flatMap(record=>record.questions.filter(q=>q.savedAt).map(q=>({...q,id:record.id+'::'+q.id,localPDF:true,documentId:record.id,questionId:q.id,subject:record.subject,title:record.title,autoSelectable:false,marks:null,number:q.label})));
+  return records.flatMap(record=>record.questions.filter(q=>q.savedAt).map(q=>({...q,id:record.id+'::'+q.id,localPDF:true,documentId:record.id,questionId:q.id,subject:record.subject,title:record.title,filename:record.filename,originalNumber:q.number,autoSelectable:false,marks:null,number:q.label})));
  }
  const api={adjustRectangle,rectangle,regionText,regionQuestion,editBounds,splitQuestion,questionEntries,subjects,types,normalize,linesFromItems,classify,questionType,inferSubject,extractQuestions,validateEdit};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ChapterLabPDFCore=api;

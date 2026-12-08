@@ -187,6 +187,7 @@ function renderNotebook(){
   return;
  }
  const stats=summary[subject],mastered=state.notebookStatus==='correct';
+ $('#notebookExportPDF').disabled=!stats.total;
  $('#notebookDescription').textContent='练会一道，收进已掌握；还不熟，就移回待掌握。';
  $('#notebookPendingCount').textContent=String(stats.wrong);
  $('#notebookMasteredCount').textContent=String(stats.correct);
@@ -223,6 +224,74 @@ $('#notebookBack').onclick=()=>{state.notebookSubject=null;renderNotebook();};
 $('#notebookStatusTabs').onclick=event=>{const button=event.target.closest('[data-notebook-status]');if(!button)return;state.notebookStatus=button.dataset.notebookStatus;state.wrongPage=1;$('#notebookChapter').value='';renderNotebook();};
 $('#notebookSearch').oninput=()=>{state.wrongPage=1;renderNotebook();};
 $('#notebookChapter').onchange=()=>{state.wrongPage=1;renderNotebook();};
+let notebookPdfJob;
+function clearNotebookPdf(){
+ if(!notebookPdfJob)return;
+ for(const url of notebookPdfJob.urls)URL.revokeObjectURL(url);
+ if($('#printArea').querySelector('.notebook-pdf'))$('#printArea').replaceChildren();
+ if(notebookPdfJob.documentTitle!==undefined)document.title=notebookPdfJob.documentTitle;
+ notebookPdfJob=null;
+}
+async function prepareNotebookPdf(subject){
+ clearNotebookPdf();
+ const job=notebookPdfJob={subject,urls:new Set()};
+ const progress=$('#notebookPdfProgress'),print=$('#notebookPdfPrint'),retry=$('#notebookPdfRetry');
+ const active=()=>notebookPdfJob===job;
+ progress.textContent='正在读取本科目的错题记录…';print.disabled=true;retry.hidden=true;
+ try{
+  const indexed=Object.keys(saved.notebook).filter(id=>saved.notebook[id].subject===subject&&['wrong','correct'].includes(saved.practice[id]));
+  if(indexed.length)await loadSubjects([subject]);
+  if(!active())return;
+  const local=(pdfLibrary.entries?.()||[]).filter(q=>q.subject===subject&&['wrong','correct'].includes(q.notebookStatus));
+  const rows=[...indexed.map(id=>({id,question:QM.get(id),status:saved.practice[id]})),...local.map(question=>({id:question.id,question,status:question.notebookStatus}))];
+  if(!rows.length){progress.textContent='本科目还没有收录的错题。';return;}
+  let processed=0;
+  const images=new Map();
+  function complete(id,value){
+   if(!active()||images.has(id))return;
+   images.set(id,value?.length?value:null);
+   progress.textContent=`正在整理题图 ${++processed} / ${rows.length}…`;
+  }
+  for(const id of indexed){
+   if(!active())return;
+   const q=QM.get(id);
+   try{complete(id,q&&await ChapterLabQuestions.load(q));}
+   catch{complete(id,null);}
+  }
+  if(local.length)await pdfLibrary.renderNotebookQuestions(local,blob=>{
+   const url=URL.createObjectURL(blob);job.urls.add(url);return url;
+  },(q,value)=>complete(q.id,value),active);
+  if(!active())return;
+  const failed=rows.filter(row=>!images.get(row.id));
+  if(failed.length){
+   const examples=failed.slice(0,3).map(row=>row.question?`${row.question.title||''} ${row.question.localPDF?'':'Q'}${row.question.number}`:row.id).join('、');
+   progress.textContent=`有 ${failed.length} 道题暂未加载（${examples}${failed.length>3?'等':''}）。重试后可导出完整 PDF。`;
+   retry.hidden=false;return;
+  }
+  $('#printArea').innerHTML=ChapterLabNotebookPDF.printContent(SUBJECT[subject],rows.map(row=>({...row,images:images.get(row.id)})));
+  await Promise.all($$('#printArea img').map(img=>img.decode()));
+  if(!active())return;
+  progress.textContent=`${rows.length} 道错题已准备好，可以打印或存为 PDF。`;
+  print.disabled=false;
+ }catch{
+  if(active()){progress.textContent='暂时无法准备错题 PDF，请重试。';retry.hidden=false;}
+ }
+}
+$('#notebookExportPDF').onclick=()=>{
+ const subject=state.notebookSubject;
+ if(!SUBJECT[subject])return;
+ $('#notebookPdfTitle').textContent=SUBJECT[subject]+'错题本 PDF';
+ $('#notebookPdfDialog').showModal();
+ void prepareNotebookPdf(subject);
+};
+$('#notebookPdfRetry').onclick=()=>{if(notebookPdfJob)void prepareNotebookPdf(notebookPdfJob.subject);};
+$('#notebookPdfPrint').onclick=()=>{
+ if(!notebookPdfJob||$('#notebookPdfPrint').disabled)return;
+ notebookPdfJob.documentTitle??=document.title;
+ document.title=SUBJECT[notebookPdfJob.subject]+'错题本';
+ window.print();
+};
+$('#notebookPdfDialog').addEventListener('close',clearNotebookPdf);
 $('#notebookPractice').onclick=()=>{
  const chapter=$('#notebookChapter').value;
  state.chapters.clear();if(CH.has(chapter))state.chapters.add(chapter);

@@ -208,6 +208,41 @@
     return result;
    }finally{scratch.width=1;scratch.height=1;}
   }
+  async function renderNotebookQuestions(questions,onImage,onComplete,isCurrent){
+   const account=await owner(),files=new Map();
+   for(const q of questions){
+    if(!files.has(q.documentId))files.set(q.documentId,[]);
+    files.get(q.documentId).push(q);
+   }
+   for(const [id,rows] of files){
+    if(!isCurrent())return;
+    let document;
+    try{
+     const record=await store.get(account,id);
+     if(!record?.blob)throw Error('找不到原 PDF。');
+     document=await acquirePDF(new Uint8Array(await record.blob.arrayBuffer()));
+     for(const row of rows){
+      if(!isCurrent())return;
+      try{
+       const question=record.questions.find(q=>q.id===row.questionId);
+       if(!question?.parts.length)throw Error('找不到原题范围。');
+       const images=[];
+       for(const part of question.parts){
+        const canvas=await stitchCanvas(document,[{...part,left:part.left??0,right:part.right??1}],1440,isCurrent);
+        if(!canvas)return;
+        try{
+         const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('生成题图失败。')),'image/png'));
+         if(!isCurrent())return;
+         images.push(onImage(blob));
+        }finally{canvas.width=1;canvas.height=1;}
+       }
+       onComplete(row,images);
+      }catch(error){onComplete(row,null,error);}
+     }
+    }catch(error){for(const row of rows)onComplete(row,null,error);}
+    finally{if(document)await document.destroy().catch(()=>{});}
+   }
+  }
   async function renderPage(){
    cancelRegion();pageReady=false;$('#pdfDownloadCrop').disabled=true;
    updateReaderView();
@@ -648,7 +683,7 @@
   $('#pdfViewerDialog').addEventListener('close',()=>{questionAnswers.close();return cleanup();});
   root.addEventListener('pagehide',()=>{questionAnswers.close();return cleanup();});
   fileSync?.start();
-  return {renderHistory,importFiles,openRecord,refresh,entries,questionCard,handleAction,setNotebook,practiceChanged:()=>fileSync?.changed()};
+  return {renderHistory,importFiles,openRecord,refresh,entries,questionCard,handleAction,setNotebook,renderNotebookQuestions,practiceChanged:()=>fileSync?.changed()};
  }
  root.ChapterLabPDFLibrary={create};
 })(globalThis);

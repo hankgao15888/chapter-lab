@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-const require=createRequire(import.meta.url),model=require('../docs/notebook-state.js'),practice=require('../docs/practice-sync.js'),assistant=require('../docs/study-assistant.js');
+const require=createRequire(import.meta.url),model=require('../docs/notebook-state.js'),practice=require('../docs/practice-sync.js'),assistant=require('../docs/study-assistant.js'),notebookPDF=require('../docs/notebook-pdf.js');
 const catalog=JSON.parse(fs.readFileSync(new URL('../data/catalog.json',import.meta.url),'utf8'));
 const physics=catalog.questions.filter(q=>q.subject==='physics').slice(0,3);
 const chemistry=catalog.questions.find(q=>q.subject==='chemistry');
@@ -24,12 +24,12 @@ function app(storage,pdfRows=[]){
  const db={...catalog,questions:[...physics,chemistry],subjectIndex:{}};
  const context=vm.createContext({document,DB:db,console,Map,Set,URL,Blob,
   localStorage:{getItem:key=>storage[key]||null,setItem:(key,value)=>storage[key]=value},
-  ChapterLabAssistant:{...assistant,mount(options){assistantActions=options;}},ChapterLabNotebook:model,ChapterLabPracticeSync:practice,ChapterLabAuth:{isAuthenticated:()=>true,currentStudent:()=>'Student Alice',normalizeStudentName:name=>name.toLowerCase(),isOnlyLocalStudent:()=>true},
-  ChapterLabPDFLibrary:{create:options=>({renderHistory(){},openRecord(...ids){openedPDFs.push(ids);},entries:()=>pdfRows,questionCard:q=>`<article>${q.label}<button data-pdf-status="correct">我已掌握</button></article>`,handleAction:event=>{const q=pdfRows.find(q=>q.id===event.target.dataset.pdfId);if(q){q.notebookStatus=event.target.dataset.pdfStatus;options.onChange();}}})},
+  ChapterLabAssistant:{...assistant,mount(options){assistantActions=options;}},ChapterLabNotebook:model,ChapterLabNotebookPDF:notebookPDF,ChapterLabPracticeSync:practice,ChapterLabAuth:{isAuthenticated:()=>true,currentStudent:()=>'Student Alice',normalizeStudentName:name=>name.toLowerCase(),isOnlyLocalStudent:()=>true},
+  ChapterLabPDFLibrary:{create:options=>({renderHistory(){},openRecord(...ids){openedPDFs.push(ids);},entries:()=>pdfRows,async renderNotebookQuestions(rows,_,done){for(const row of rows)done(row,['blob:external-example']);},questionCard:q=>`<article>${q.label}<button data-pdf-status="correct">我已掌握</button></article>`,handleAction:event=>{const q=pdfRows.find(q=>q.id===event.target.dataset.pdfId);if(q){q.notebookStatus=event.target.dataset.pdfStatus;options.onChange();}}})},
   ChapterLabCatalogLoader:{createCatalog:()=>({isLoaded:()=>true,loadMany:async subjects=>subjects.map(subject=>db.questions.filter(q=>q.subject===subject))})},
   ChapterLabCatalog:{availableYears:()=>[2026]},ChapterLabSelection:{selectPaper:()=>null},
   ChapterLabAnswers:{create:()=>({content:()=>'',state:()=>({}),load:async()=>{}})},
-  ChapterLabQuestions:{subscribe(){},state:()=>({}),load:async()=>{}},
+  ChapterLabQuestions:{subscribe(){},state:()=>({}),load:async q=>['blob:'+q.id]},
   setTimeout:()=>0,clearTimeout(){},addEventListener(){}});
  context.window=context;
  let archiveObserver;
@@ -103,6 +103,24 @@ assert.deepEqual(lookupUI.openedPDFs,[[local.documentId,local.questionId]]);
 const mastered=await lookupUI.assistant.getNotebook({subject:'physics',status:'correct',term:''});
 assert(mastered.rows.some(row=>row.question.id===physics[2].id));
 assert(mastered.rows.every(row=>row.meta.includes('已掌握')));
+
+const exportUI=app(storage,[{...local,filename:'9702_s23_qp_12.pdf',originalNumber:8,notebookStatus:'wrong'}]);
+exportUI.home();exportUI.subject('physics');await exportUI.settle();
+exportUI.tab('correct');exportUI.element('#notebookSearch').value='no results';exportUI.element('#notebookSearch').oninput();
+assert.equal(exportUI.element('#notebookExportPDF').disabled,false,'Export uses the entire subject, including other tabs and search results');
+exportUI.element('#notebookExportPDF').onclick();
+for(let i=0;i<10;i++)await exportUI.settle();
+const printHTML=exportUI.element('#printArea').innerHTML;
+assert.match(printHTML,/题库 3 道 · 外部导入 1 道/);
+assert.match(printHTML,/考试局.*Cambridge International \(CIE\)/s);
+assert.match(printHTML,/Paper 1 \/ 12/);
+assert.match(printHTML,/>2023|> 2023/);
+assert.match(printHTML,/Q8/);
+assert.match(printHTML,/blob:external-example/);
+assert(!printHTML.includes(chemistry.id));
+assert.equal(exportUI.element('#notebookPdfPrint').disabled,false);
+assert.equal(notebookPDF.metadata({localPDF:true,title:'课后练习',label:'截题'}).year,'未注明');
+console.log('Subject notebook PDF contains all statuses, the actual question images and imported paper metadata.');
 lookupUI.assistant.showNotebook('physics','correct');
 assert(lookupUI.element('#notebookList').innerHTML.includes(physics[2].id));
 const paper=catalog.papers.find(p=>p.id===chemistry.paperId);

@@ -16,7 +16,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
-  const VERSION = '1.33.3';
+  const VERSION = '1.34.0';
   const ACCOUNTS_KEY = 'chapterlab-device-accounts-v1';
   const SESSION_KEY = 'chapterlab-student-session-v1';
   const ACCESS_CACHE_KEY = 'chapterlab-access-controls-v1';
@@ -36,6 +36,7 @@
     'answers.js',
     'study-room.js',
     'notebook-state.js',
+    'notebook-pdf.js',
     'practice-sync.js',
     'pdf-library-core.js',
     'pdf-library-store.js',
