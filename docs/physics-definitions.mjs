@@ -1,4 +1,4 @@
-import {physicsP1} from './physics-definitions/p1.mjs?v=1';
+import {physicsP1} from './physics-definitions/p1.mjs?v=2';
 
 const papers = [physicsP1];
 
@@ -15,37 +15,37 @@ export function mountPhysicsDefinitions(host) {
     return node;
   };
 
-  const toolbar = element('div', 'definitions-toolbar');
-  const paperLabel = element('label', '', '试卷');
-  const paperSelect = element('select');
-  for (const paper of papers) {
-    const option = element('option', '', paper.label);
-    option.value = paper.id;
-    paperSelect.append(option);
-  }
-  paperLabel.append(paperSelect);
+  const panels = papers.map(paper => {
+    const panel = element('details', 'definitions-paper');
+    panel.name = 'physics-paper';
+    panel.append(element('summary', 'definitions-paper-title', `${paper.label} · ${paper.title}`));
+    panel.addEventListener('toggle', () => {
+      if (panel.open && panel.childElementCount === 1) {
+        panel.append(createPaperContent(paper, element));
+      }
+    });
+    return panel;
+  });
+  host.replaceChildren(...panels);
+}
 
+function createPaperContent(paper, element) {
+  const content = element('div', 'definitions-paper-content');
+  const course = element('p', 'eyebrow', paper.course);
+  const toolbar = element('div', 'definitions-toolbar');
   const searchLabel = element('label', 'definitions-search', '搜索定义');
   const search = element('input');
   search.type = 'search';
   search.placeholder = '术语、关键词或题号';
   searchLabel.append(search);
-  toolbar.append(paperLabel, searchLabel);
-
-  const heading = element('div', 'definitions-paper-heading');
-  const course = element('p', 'eyebrow');
-  const title = element('h3');
-  heading.append(course, title);
+  toolbar.append(searchLabel);
 
   const count = element('p', 'definitions-count');
   count.setAttribute('role', 'status');
   const results = element('div');
-  host.replaceChildren(toolbar, heading, count, results);
+  content.append(course, toolbar, count, results);
 
   function render() {
-    const paper = papers.find(({id}) => id === paperSelect.value) ?? papers[0];
-    course.textContent = paper.course;
-    title.textContent = `${paper.label} · ${paper.title}`;
     const query = normalize(search.value).split(' ').filter(Boolean);
     const sections = [];
     let shown = 0;
@@ -60,7 +60,7 @@ export function mountPhysicsDefinitions(host) {
         if (!query.every(word => searchable.includes(word))) continue;
 
         const card = element('li', 'definition-card');
-        const term = element('h5', '', entry.term);
+        const term = element('h4', '', entry.term);
         const english = element('p', 'definition-english', entry.english);
         english.lang = 'en';
         const answer = element('p', 'definition-answer', entry.answer);
@@ -82,7 +82,7 @@ export function mountPhysicsDefinitions(host) {
       }
       if (cards.childElementCount) {
         const section = element('section', 'definitions-group');
-        section.append(element('h4', '', group.title), cards);
+        section.append(element('h3', '', group.title), cards);
         sections.push(section);
       }
     }
@@ -93,10 +93,7 @@ export function mountPhysicsDefinitions(host) {
     ]));
   }
 
-  paperSelect.addEventListener('change', () => {
-    search.value = '';
-    render();
-  });
   search.addEventListener('input', render);
   render();
+  return content;
 }

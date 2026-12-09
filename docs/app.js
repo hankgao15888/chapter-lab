@@ -304,10 +304,14 @@ $('#notebookPractice').onclick=()=>{
 function switchView(view){if(view==='notebook')state.notebookSubject=null;state.view=view;document.body.dataset.view=view;$$('.view').forEach(x=>x.classList.add('hidden'));$('#'+view+'View').classList.remove('hidden');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#basket').classList.toggle('study-hidden',view==='study'||view==='definitions');if(view==='papers')renderPapers();if(view==='history')renderHistory();if(view==='notebook')renderNotebook();if(view==='definitions')loadPhysicsDefinitions();}
 function loadPhysicsDefinitions(){
  const host=$('#physicsDefinitions');
- if(host.dataset.state==='loading'||host.dataset.state==='ready')return;
+ if(host.dataset.state==='loading')return;
+ if(host.dataset.state==='ready'){
+  host.querySelectorAll('details[open]').forEach(paper=>{paper.open=false;});
+  return;
+ }
  host.dataset.state='loading';
  host.textContent='正在加载物理定义…';
- import('./physics-definitions.mjs?v=1').then(({mountPhysicsDefinitions})=>{
+ import('./physics-definitions.mjs?v=2').then(({mountPhysicsDefinitions})=>{
   mountPhysicsDefinitions(host);
   host.dataset.state='ready';
  }).catch(()=>{

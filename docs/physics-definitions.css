@@ -6,15 +6,62 @@ body[data-view="definitions"] .library-only {
   padding-top: 16px;
 }
 
+.definitions-paper {
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.definitions-paper-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 55px;
+  padding: 12px 16px;
+  color: var(--green);
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.definitions-paper-title::-webkit-details-marker {
+  display: none;
+}
+
+.definitions-paper-title::after {
+  content: '';
+  flex: 0 0 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.definitions-paper[open] > .definitions-paper-title::after {
+  transform: rotate(225deg);
+}
+
+.definitions-paper-content {
+  padding: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.definitions-paper:not([open]) > .definitions-paper-content {
+  display: none;
+}
+
+.definitions-paper-content > .eyebrow {
+  margin: 0 0 10px;
+}
+
 .definitions-toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   align-items: flex-end;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #fff;
 }
 
 .definitions-toolbar label {
@@ -25,7 +72,6 @@ body[data-view="definitions"] .library-only {
   font-weight: 600;
 }
 
-.definitions-toolbar select,
 .definitions-toolbar input {
   min-height: 42px;
   width: 100%;
@@ -34,15 +80,6 @@ body[data-view="definitions"] .library-only {
 .definitions-search {
   flex: 1 1 240px;
   max-width: 440px;
-}
-
-.definitions-paper-heading {
-  margin-top: 30px;
-}
-
-.definitions-paper-heading h3 {
-  margin: 4px 0;
-  font-size: clamp(21px, 3vw, 30px);
 }
 
 .definitions-count,
@@ -55,7 +92,7 @@ body[data-view="definitions"] .library-only {
   margin: 26px 0 34px;
 }
 
-.definitions-group h4 {
+.definitions-group h3 {
   margin: 0 0 12px;
   font-size: 17px;
 }
@@ -80,12 +117,12 @@ body[data-view="definitions"] .library-only {
   background: #fff;
 }
 
-.definition-card h5,
+.definition-card h4,
 .definition-card p {
   margin: 0;
 }
 
-.definition-card h5 {
+.definition-card h4 {
   font-size: 16px;
 }
 

@@ -19,7 +19,7 @@ function reference(paper, question, page) {
 
 export const physicsP1 = {
   id: 'ph01',
-  label: 'P1 · PH01',
+  label: 'PH01',
   title: '力学、材料与原子',
   course: 'OxfordAQA International AS Physics (9630)',
   groups: [
