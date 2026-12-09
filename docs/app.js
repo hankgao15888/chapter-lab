@@ -301,7 +301,25 @@ $('#notebookPractice').onclick=()=>{
  $('#avoidDone').checked=false;$('#paperTitle').value=SUBJECT[state.subject]+' · 错题再练';
  renderChapters();renderBank();switchView('bank');smartInfo();$('#smartDialog').showModal();
 };
-function switchView(view){if(view==='notebook')state.notebookSubject=null;state.view=view;document.body.dataset.view=view;$$('.view').forEach(x=>x.classList.add('hidden'));$('#'+view+'View').classList.remove('hidden');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#basket').classList.toggle('study-hidden',view==='study');if(view==='papers')renderPapers();if(view==='history')renderHistory();if(view==='notebook')renderNotebook();}
+function switchView(view){if(view==='notebook')state.notebookSubject=null;state.view=view;document.body.dataset.view=view;$$('.view').forEach(x=>x.classList.add('hidden'));$('#'+view+'View').classList.remove('hidden');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#basket').classList.toggle('study-hidden',view==='study'||view==='definitions');if(view==='papers')renderPapers();if(view==='history')renderHistory();if(view==='notebook')renderNotebook();if(view==='definitions')loadPhysicsDefinitions();}
+function loadPhysicsDefinitions(){
+ const host=$('#physicsDefinitions');
+ if(host.dataset.state==='loading'||host.dataset.state==='ready')return;
+ host.dataset.state='loading';
+ host.textContent='正在加载物理定义…';
+ import('./physics-definitions.mjs?v=1').then(({mountPhysicsDefinitions})=>{
+  mountPhysicsDefinitions(host);
+  host.dataset.state='ready';
+ }).catch(()=>{
+  host.dataset.state='error';
+  const retry=document.createElement('button');
+  retry.className='quiet';
+  retry.type='button';
+  retry.textContent='重试';
+  retry.onclick=loadPhysicsDefinitions;
+  host.replaceChildren('物理定义暂时无法加载。',retry);
+ });
+}
 $$('.nav').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
 function selectSubject(subject){drafts[state.subject]={basket:[...state.basket],title:state.title,minutes:state.minutes,target:state.target};state.subject=subject;Object.assign(state,{basket:[],title:'',minutes:90,target:undefined},drafts[state.subject]||{});state.chapters.clear();state.page=1;state.wrongPage=1;$('#notebookSearch').value='';$('#notebookChapter').value='';state.unmapped=false;$$('[data-subject]').forEach(x=>x.classList.toggle('selected',x.dataset.subject===subject));activateSubject(state.subject);updateBasket();if(state.view==='papers')renderPapers();if(state.view==='history')renderHistory();if(state.view==='notebook')renderNotebook();}
 $$('[data-subject]').forEach(b=>b.onclick=()=>selectSubject(b.dataset.subject));

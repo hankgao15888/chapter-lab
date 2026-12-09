@@ -1,0 +1,134 @@
+body[data-view="definitions"] .library-only {
+  display: none;
+}
+
+#definitionsView {
+  padding-top: 16px;
+}
+
+.definitions-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.definitions-toolbar label {
+  display: grid;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.definitions-toolbar select,
+.definitions-toolbar input {
+  min-height: 42px;
+  width: 100%;
+}
+
+.definitions-search {
+  flex: 1 1 240px;
+  max-width: 440px;
+}
+
+.definitions-paper-heading {
+  margin-top: 30px;
+}
+
+.definitions-paper-heading h3 {
+  margin: 4px 0;
+  font-size: clamp(21px, 3vw, 30px);
+}
+
+.definitions-count,
+.definition-english,
+.definition-note {
+  color: #55695e;
+}
+
+.definitions-group {
+  margin: 26px 0 34px;
+}
+
+.definitions-group h4 {
+  margin: 0 0 12px;
+  font-size: 17px;
+}
+
+.definitions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.definition-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.definition-card h5,
+.definition-card p {
+  margin: 0;
+}
+
+.definition-card h5 {
+  font-size: 16px;
+}
+
+.definition-english,
+.definition-note,
+.definition-references {
+  font-size: 13px;
+}
+
+.definition-answer {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.definition-note {
+  line-height: 1.55;
+}
+
+.definition-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.definition-references a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 700px) {
+  header nav:has([data-view="definitions"]) {
+    height: auto;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 14px;
+  }
+
+  header nav:has([data-view="definitions"]) .nav {
+    flex: 0 0 auto;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+}
