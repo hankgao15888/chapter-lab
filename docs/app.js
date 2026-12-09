@@ -311,7 +311,7 @@ function loadPhysicsDefinitions(){
  }
  host.dataset.state='loading';
  host.textContent='正在加载物理定义…';
- import('./physics-definitions.mjs?v=3').then(({mountPhysicsDefinitions})=>{
+ import('./physics-definitions.mjs?v=4').then(({mountPhysicsDefinitions})=>{
   mountPhysicsDefinitions(host);
   host.dataset.state='ready';
  }).catch(()=>{

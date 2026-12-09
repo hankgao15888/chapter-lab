@@ -1,7 +1,8 @@
 import {physicsP1} from './physics-definitions/p1.mjs?v=2';
 import {physicsP2} from './physics-definitions/p2.mjs?v=1';
+import {physicsP3} from './physics-definitions/p3.mjs?v=1';
 
-const papers = [physicsP1, physicsP2];
+const papers = [physicsP1, physicsP2, physicsP3];
 
 function normalize(value) {
   return value.toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim();
