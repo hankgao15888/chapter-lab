@@ -26,7 +26,7 @@ function setup(name='Student Alice'){
   }
   return elements.get(selector);
  }
- const context=vm.createContext({document:{createElement:tag=>tag==='canvas'?{getContext:()=>({drawImage(){},fillRect(){}})}:{click(){downloads.push(this.download);}},querySelector:el,baseURI:'http://localhost/'},ChapterLabPDFCore:core,ChapterLabFileSync:{create(){}},crypto:crypto.webcrypto,Blob,File,URL,Image:class{async decode(){}},TextEncoder,TextDecoder,AbortSignal,setTimeout:()=>0,confirm:()=>true,devicePixelRatio:1,addEventListener(){}});
+ const context=vm.createContext({document:{createElement:tag=>tag==='canvas'?{getContext:()=>({drawImage(){},fillRect(){}}),toBlob(callback,type){callback(new Blob(['page'],{type}));}}:{click(){downloads.push(this.download);}},querySelector:el,baseURI:'http://localhost/'},ChapterLabPDFCore:core,ChapterLabFileSync:{create(){}},crypto:crypto.webcrypto,Blob,File,URL,Image:class{async decode(){}},TextEncoder,TextDecoder,AbortSignal,setTimeout:()=>0,confirm:()=>true,devicePixelRatio:1,addEventListener(){}});
  for(const filename of ['pdf-question-answers.js','pdf-library.js'])vm.runInContext(fs.readFileSync(new URL('../docs/'+filename,import.meta.url),'utf8'),context);
  const library=context.ChapterLabPDFLibrary.create({chapters,getOwner:()=>name,getSubject:()=> 'physics',toast:message=>messages.push(message),onImported:()=>imported++,storage,loadDocument});
  return {el,library,downloads};
@@ -218,6 +218,14 @@ assert.equal(ui.el('#pdfAnswerCanvas').hidden,false);
 assert.equal(ui.el('#pdfAnswerPageNumber').textContent,'第 1 / 2 页');
 await ui.el('#pdfAnswerNext').onclick();
 assert.equal(ui.el('#pdfAnswerPageNumber').textContent,'第 2 / 2 页');
+const exported=new Map();
+const rows=ui.library.entries().filter(q=>[stitched.id,regionId].includes(q.questionId));
+const exportAnswers=()=>ui.library.renderNotebookEntries(rows,blob=>blob,(row,result)=>exported.set(row.questionId,result),()=>true);
+await exportAnswers();
+assert.equal(exported.get(stitched.id).images.length,3);
+assert.equal(exported.get(stitched.id).answer.filename,'答案.pdf');
+assert.equal(exported.get(stitched.id).answer.images.length,2);
+assert.equal(exported.get(regionId).answer.status,'unavailable');
 await chooseAnswer(new File(['<svg/>'],'fake.png',{type:'image/png'}));
 assert.equal(ui.el('#pdfAnswerName').textContent,'答案.pdf');
 const savedAnswer=storage.setAnswer;
@@ -241,6 +249,8 @@ assert.equal(ui.downloads.at(-1),'答案.pdf');
 await chooseAnswer(new File(['GIF89a'],'答案.gif',{type:'image/gif'}));
 assert.equal(ui.el('#pdfAnswerImage').hidden,false);
 assert.equal(ui.el('#pdfAnswerCanvas').hidden,true);
+await exportAnswers();
+assert.equal(exported.get(stitched.id).answer.images[0].type,'image/gif');
 await ui.el('#pdfAnswerRemove').onclick();
 assert.equal(ui.el('#pdfAnswerImage').hidden,true);
 assert.equal(ui.el('#pdfAnswerDownload').hidden,true);

@@ -6,7 +6,7 @@ const require=createRequire(import.meta.url),model=require('../docs/notebook-sta
 const catalog=JSON.parse(fs.readFileSync(new URL('../data/catalog.json',import.meta.url),'utf8'));
 const physics=catalog.questions.filter(q=>q.subject==='physics').slice(0,3);
 const chemistry=catalog.questions.find(q=>q.subject==='chemistry');
-function app(storage,pdfRows=[]){
+function app(storage,pdfRows=[],loadAnswer=async()=>({status:'unavailable'})){
  const elements=new Map(),clicks=[],openedPDFs=[];
  let assistantActions;
  function element(selector){
@@ -14,7 +14,7 @@ function app(storage,pdfRows=[]){
    const classes=new Set();
    const el={value:'',checked:false,innerHTML:'',textContent:'',dataset:{},style:{},attributes:{},disabled:false,open:false,
     classList:{toggle(name,enabled){if(enabled===undefined)enabled=!classes.has(name);enabled?classes.add(name):classes.delete(name);},add(...names){names.forEach(name=>classes.add(name));},remove(...names){names.forEach(name=>classes.delete(name));},contains:name=>classes.has(name)},
-    setAttribute(name,value){this.attributes[name]=value;},querySelectorAll(){return [];},querySelector:element,scrollIntoView(){},insertAdjacentHTML(_position,html){this.innerHTML+=html;},showModal(){this.open=true;},close(){this.open=false;},addEventListener(){}};
+    replaceChildren(){this.innerHTML='';},setAttribute(name,value){this.attributes[name]=value;},querySelectorAll(){return [];},querySelector:element,scrollIntoView(){},insertAdjacentHTML(_position,html){this.innerHTML+=html;},showModal(){this.open=true;},close(){this.open=false;},addEventListener(){}};
    elements.set(selector,el);
   }
   return elements.get(selector);
@@ -25,10 +25,10 @@ function app(storage,pdfRows=[]){
  const context=vm.createContext({document,DB:db,console,Map,Set,URL,Blob,
   localStorage:{getItem:key=>storage[key]||null,setItem:(key,value)=>storage[key]=value},
   ChapterLabAssistant:{...assistant,mount(options){assistantActions=options;}},ChapterLabNotebook:model,ChapterLabNotebookPDF:notebookPDF,ChapterLabPracticeSync:practice,ChapterLabAuth:{isAuthenticated:()=>true,currentStudent:()=>'Student Alice',normalizeStudentName:name=>name.toLowerCase(),isOnlyLocalStudent:()=>true},
-  ChapterLabPDFLibrary:{create:options=>({renderHistory(){},openRecord(...ids){openedPDFs.push(ids);},entries:()=>pdfRows,async renderNotebookQuestions(rows,_,done){for(const row of rows)done(row,['blob:external-example']);},questionCard:q=>`<article>${q.label}<button data-pdf-status="correct">我已掌握</button></article>`,handleAction:event=>{const q=pdfRows.find(q=>q.id===event.target.dataset.pdfId);if(q){q.notebookStatus=event.target.dataset.pdfStatus;options.onChange();}}})},
+  ChapterLabPDFLibrary:{create:options=>({renderHistory(){},openRecord(...ids){openedPDFs.push(ids);},entries:()=>pdfRows,async renderNotebookEntries(rows,_,done){for(const row of rows)done(row,{images:['blob:external-example'],answer:row.answer});},questionCard:q=>`<article>${q.label}<button data-pdf-status="correct">我已掌握</button></article>`,handleAction:event=>{const q=pdfRows.find(q=>q.id===event.target.dataset.pdfId);if(q){q.notebookStatus=event.target.dataset.pdfStatus;options.onChange();}}})},
   ChapterLabCatalogLoader:{createCatalog:()=>({isLoaded:()=>true,loadMany:async subjects=>subjects.map(subject=>db.questions.filter(q=>q.subject===subject))})},
   ChapterLabCatalog:{availableYears:()=>[2026]},ChapterLabSelection:{selectPaper:()=>null},
-  ChapterLabAnswers:{create:()=>({content:()=>'',state:()=>({}),load:async()=>{}})},
+  ChapterLabAnswers:{create:()=>({content:()=>'',state:()=>({}),load:loadAnswer})},
   ChapterLabQuestions:{subscribe(){},state:()=>({}),load:async q=>['blob:'+q.id]},
   setTimeout:()=>0,clearTimeout(){},addEventListener(){}});
  context.window=context;
@@ -104,11 +104,25 @@ const mastered=await lookupUI.assistant.getNotebook({subject:'physics',status:'c
 assert(mastered.rows.some(row=>row.question.id===physics[2].id));
 assert(mastered.rows.every(row=>row.meta.includes('已掌握')));
 
-const exportUI=app(storage,[{...local,filename:'9702_s23_qp_12.pdf',originalNumber:8,notebookStatus:'wrong'}]);
+let brokenAnswer=true;
+const exportUI=app(storage,[{...local,filename:'9702_s23_qp_12.pdf',originalNumber:8,notebookStatus:'wrong',answer:{status:'ready',filename:'我的答案.pdf',images:['blob:answer-page-1','blob:answer-page-2']}}],async q=>{
+ if(q.id===physics[0].id){
+  if(brokenAnswer)throw Error('Temporary answer error');
+  return {status:'ready',images:['blob:official-answer'],option:'D'};
+ }
+ if(q.id===physics[2].id)return {status:'ready',keyPoints:['速度 & 动能']};
+ return {status:'unavailable',note:'官方答案未公开'};
+});
 exportUI.home();exportUI.subject('physics');await exportUI.settle();
 exportUI.tab('correct');exportUI.element('#notebookSearch').value='no results';exportUI.element('#notebookSearch').oninput();
 assert.equal(exportUI.element('#notebookExportPDF').disabled,false,'Export uses the entire subject, including other tabs and search results');
 exportUI.element('#notebookExportPDF').onclick();
+for(let i=0;i<10;i++)await exportUI.settle();
+assert.equal(exportUI.element('#notebookPdfPrint').disabled,true);
+assert.equal(exportUI.element('#notebookPdfRetry').hidden,false);
+assert.match(exportUI.element('#notebookPdfProgress').textContent,/1 道题的答案暂未加载/);
+brokenAnswer=false;
+exportUI.element('#notebookPdfRetry').onclick();
 for(let i=0;i<10;i++)await exportUI.settle();
 const printHTML=exportUI.element('#printArea').innerHTML;
 assert.match(printHTML,/题库 3 道 · 外部导入 1 道/);
@@ -116,7 +130,11 @@ assert.match(printHTML,/考试局.*Cambridge International \(CIE\)/s);
 assert.match(printHTML,/Paper 1 \/ 12/);
 assert.match(printHTML,/>2023|> 2023/);
 assert.match(printHTML,/Q8/);
-assert.match(printHTML,/blob:external-example/);
+assert.match(printHTML,/blob:external-example.*第 4 道 · Q8 · 上传的答案 · 1 \/ 2.*我的答案.pdf.*blob:answer-page-1.*blob:answer-page-2/s);
+assert.match(printHTML,/官方答案.*正确选项 D.*blob:official-answer/s);
+assert.match(printHTML,/速度 &amp; 动能/);
+assert.match(printHTML,/官方答案未公开/);
+assert.match(exportUI.element('#notebookPdfProgress').textContent,/1 道已标注暂无答案/);
 assert(!printHTML.includes(chemistry.id));
 assert.equal(exportUI.element('#notebookPdfPrint').disabled,false);
 assert.equal(notebookPDF.metadata({localPDF:true,title:'课后练习',label:'截题'}).year,'未注明');

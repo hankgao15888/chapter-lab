@@ -50,6 +50,12 @@ body[data-view="notebook"] #notebookView{padding-top:32px}
  .notebook-pdf-question figcaption>span{margin-left:3mm;color:#555;font-size:9pt}
  .notebook-pdf-question figcaption p{margin:1mm 0 0;font-size:9pt}
  .notebook-pdf-question img{display:block;max-width:100%;max-height:204mm;width:auto;height:auto;margin:0 auto}
+ .notebook-pdf-answer{margin:0 0 4mm;padding:3mm 0;border-top:1px dashed #aaa;font-size:10pt;line-height:1.45;overflow-wrap:anywhere}
+ .notebook-pdf-answer h2{font-size:11pt;margin:0 0 2mm;break-after:avoid}
+ .notebook-pdf-answer p{margin:1mm 0 2mm;white-space:pre-line}
+ .notebook-pdf-answer li{margin-bottom:1mm;break-inside:avoid}
+ figure.notebook-pdf-answer{break-inside:avoid}
+ .notebook-pdf-answer img{display:block;max-width:100%;max-height:204mm;width:auto;height:auto;margin:2mm auto 0}
  .notebook-pdf-note{font-size:8pt;color:#444;margin:2mm 0 0}
 }
 .notebook-hint{padding:12px 15px;border:1px solid #e5dccc;background:#faf6ed;border-radius:8px;color:#8d7a60;font-size:11px;line-height:1.8;margin:15px 0}

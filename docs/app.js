@@ -245,33 +245,42 @@ async function prepareNotebookPdf(subject){
   const local=(pdfLibrary.entries?.()||[]).filter(q=>q.subject===subject&&['wrong','correct'].includes(q.notebookStatus));
   const rows=[...indexed.map(id=>({id,question:QM.get(id),status:saved.practice[id]})),...local.map(question=>({id:question.id,question,status:question.notebookStatus}))];
   if(!rows.length){progress.textContent='本科目还没有收录的错题。';return;}
-  let processed=0;
-  const images=new Map();
+  const details=new Map();
   function complete(id,value){
-   if(!active()||images.has(id))return;
-   images.set(id,value?.length?value:null);
-   progress.textContent=`正在整理题图 ${++processed} / ${rows.length}…`;
+   if(!active()||details.has(id))return;
+   details.set(id,value);
+   progress.textContent=`正在整理题目和答案 ${details.size} / ${rows.length}…`;
   }
   for(const id of indexed){
    if(!active())return;
    const q=QM.get(id);
-   try{complete(id,q&&await ChapterLabQuestions.load(q));}
-   catch{complete(id,null);}
+   let images;
+   try{images=q&&await ChapterLabQuestions.load(q);}
+   catch{complete(id,null);continue;}
+   if(!active())return;
+   if(!images?.length){complete(id,null);continue;}
+   let answer;
+   try{answer=await answers.load(q);}
+   catch{answer={status:'error'};}
+   complete(id,{images,answer});
   }
-  if(local.length)await pdfLibrary.renderNotebookQuestions(local,blob=>{
+  if(local.length)await pdfLibrary.renderNotebookEntries(local,blob=>{
    const url=URL.createObjectURL(blob);job.urls.add(url);return url;
   },(q,value)=>complete(q.id,value),active);
   if(!active())return;
-  const failed=rows.filter(row=>!images.get(row.id));
-  if(failed.length){
-   const examples=failed.slice(0,3).map(row=>row.question?`${row.question.title||''} ${row.question.localPDF?'':'Q'}${row.question.number}`:row.id).join('、');
-   progress.textContent=`有 ${failed.length} 道题暂未加载（${examples}${failed.length>3?'等':''}）。重试后可导出完整 PDF。`;
+  const failed=rows.filter(row=>!details.get(row.id)?.images?.length);
+  const answerFailed=rows.filter(row=>details.get(row.id)?.answer?.status==='error');
+  if(failed.length||answerFailed.length){
+   const counts=[failed.length&&`${failed.length} 道题的题图`,answerFailed.length&&`${answerFailed.length} 道题的答案`].filter(Boolean).join('、');
+   progress.textContent=`${counts}暂未加载。重试后可导出完整 PDF。`;
    retry.hidden=false;return;
   }
-  $('#printArea').innerHTML=ChapterLabNotebookPDF.printContent(SUBJECT[subject],rows.map(row=>({...row,images:images.get(row.id)})));
+  const printable=rows.map(row=>({...row,...details.get(row.id)}));
+  $('#printArea').innerHTML=ChapterLabNotebookPDF.printContent(SUBJECT[subject],printable);
   await Promise.all($$('#printArea img').map(img=>img.decode()));
   if(!active())return;
-  progress.textContent=`${rows.length} 道错题已准备好，可以打印或存为 PDF。`;
+  const missing=printable.filter(row=>row.answer?.status==='unavailable').length;
+  progress.textContent=`${rows.length} 道错题已准备好${missing?`，其中 ${missing} 道已标注暂无答案`:''}。可以打印或存为 PDF。`;
   print.disabled=false;
  }catch{
   if(active()){progress.textContent='暂时无法准备错题 PDF，请重试。';retry.hidden=false;}

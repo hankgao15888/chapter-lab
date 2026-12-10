@@ -208,7 +208,32 @@
     return result;
    }finally{scratch.width=1;scratch.height=1;}
   }
-  async function renderNotebookQuestions(questions,onImage,onComplete,isCurrent){
+  async function notebookImage(pdf,part,onImage,isCurrent){
+   const canvas=await stitchCanvas(pdf,[part],1440,isCurrent);
+   if(!canvas)return null;
+   try{
+    const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('无法生成打印图。')),'image/png'));
+    return isCurrent()?onImage(blob):null;
+   }finally{canvas.width=1;canvas.height=1;}
+  }
+  async function renderNotebookAnswer(account,documentId,questionId,onImage,isCurrent){
+   let pdf;
+   try{
+    const attachment=await store.getAnswer(account,documentId,questionId);
+    if(!isCurrent())return null;
+    if(!attachment)return {status:'unavailable',note:'这道题还没有上传答案。'};
+    if(attachment.type!=='application/pdf')return {status:'ready',images:[onImage(attachment.blob)],filename:attachment.filename};
+    pdf=await acquirePDF(await attachment.blob.arrayBuffer());
+    const images=[];
+    for(let page=1;page<=pdf.numPages;page++){
+     const src=await notebookImage(pdf,{page,top:0,bottom:1,left:0,right:1},onImage,isCurrent);
+     if(!src)return null;
+     images.push(src);
+    }
+    return {status:'ready',images,filename:attachment.filename};
+   }finally{if(pdf)await pdf.destroy().catch(()=>{});}
+  }
+  async function renderNotebookEntries(questions,onImage,onComplete,isCurrent){
    const account=await owner(),files=new Map();
    for(const q of questions){
     if(!files.has(q.documentId))files.set(q.documentId,[]);
@@ -223,23 +248,23 @@
      document=await acquirePDF(new Uint8Array(await record.blob.arrayBuffer()));
      for(const row of rows){
       if(!isCurrent())return;
+      const images=[];
       try{
        const question=record.questions.find(q=>q.id===row.questionId);
        if(!question?.parts.length)throw Error('找不到原题范围。');
-       const images=[];
        for(const part of question.parts){
-        const canvas=await stitchCanvas(document,[{...part,left:part.left??0,right:part.right??1}],1440,isCurrent);
-        if(!canvas)return;
-        try{
-         const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('生成题图失败。')),'image/png'));
-         if(!isCurrent())return;
-         images.push(onImage(blob));
-        }finally{canvas.width=1;canvas.height=1;}
+        const src=await notebookImage(document,{...part,left:part.left??0,right:part.right??1},onImage,isCurrent);
+        if(!src)return;
+        images.push(src);
        }
-       onComplete(row,images);
-      }catch(error){onComplete(row,null,error);}
+      }catch{onComplete(row,null);continue;}
+      let answer;
+      try{answer=await renderNotebookAnswer(account,id,row.questionId,onImage,isCurrent);}
+      catch{answer={status:'error'};}
+      if(!isCurrent())return;
+      onComplete(row,{images,answer});
      }
-    }catch(error){for(const row of rows)onComplete(row,null,error);}
+    }catch{for(const row of rows)onComplete(row,null);}
     finally{if(document)await document.destroy().catch(()=>{});}
    }
   }
@@ -683,7 +708,7 @@
   $('#pdfViewerDialog').addEventListener('close',()=>{questionAnswers.close();return cleanup();});
   root.addEventListener('pagehide',()=>{questionAnswers.close();return cleanup();});
   fileSync?.start();
-  return {renderHistory,importFiles,openRecord,refresh,entries,questionCard,handleAction,setNotebook,renderNotebookQuestions,practiceChanged:()=>fileSync?.changed()};
+  return {renderHistory,importFiles,openRecord,refresh,entries,questionCard,handleAction,setNotebook,renderNotebookEntries,practiceChanged:()=>fileSync?.changed()};
  }
  root.ChapterLabPDFLibrary={create};
 })(globalThis);
