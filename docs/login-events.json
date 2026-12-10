@@ -800,6 +800,14 @@
       "id": "519e1620-0b70-480c-a126-6de9db0c28cb",
       "at": "2026-12-09T12:32:12.736Z",
       "ciphertext": "TzvLq9uHmfDMnh7tyxtNc+8R/EyR6HzwFUrWlgGOlDqgojzNJMGDOLLYmXNQT4jX1kVU/UytmPla4ifv2DwpfRBiYca/HUYu12D0Bgs6veKmMj5y0MRDUyf2uBNVSllZVoROwHD0h7ZJhk/uknGjvrdnowRecxlqgresVisRjyV9DMhirmuAnI4bk5LymyB/bmCHxqSx482AcOvUbzuoMQ7kUYQ9EGi/hEmmVZ8Inu0Em0VXDNkqbcP1FqYmutKv1TVIYzMGmRxoK9fDegULf7RcGN3eEuY21cUc4J/emnyhFejbTFDviMRrYS3IsHqJPtdO+fatfhOtvCG8fxLTFoQQNJFBUoiqNjOZAGx7ScSwfLN/pIppiLE4UZ3PtUdz25I+HdBBdkkYmeFo3u/fPejcBkow4dnTnQ2XEZSDexfBoRMh8Doa4c6RD404wVQxK0KnMRSwqycCwEsVApPSt6ionEcUws01ms77XtHnV3g84e/CexiAKX8AypgVKhUfAR2SZlNNVwALq55f/8HjkLtQAFcst+xclUHBeyIIsyiR5pJOt3gtV0MdFxf3TzRyM+4XnI8rF6DDDbukZ/LFeUpuKmAa1Ampwe/tz2/iGZg0Ojz09fiCAsFKzX9Tij1wB1FMJCHJRytdYoNLk7ZLLIGnTBSFCHdyLF9dRi2DhiM="
+    },
+    {
+      "version": 1,
+      "kind": "encrypted-login",
+      "keyId": "ff6d6a257b03791c806277fb650a20d83180fe842263366872be54b8d11b8263",
+      "id": "348c0588-490f-41b6-a9d7-b178a174ba87",
+      "at": "2026-12-09T23:54:00.946Z",
+      "ciphertext": "LypMVkBFbx+r66Wh+LSSzvoHTnXoWHlNIkw+BsD7CC32FLapjGlXbuZihlrc+ptiiJRlknePpQdhOjSYCDfjHV6Oyzo3OxasaPlB4s7n54ZY1kIBS020XCUBADQXNuT9DcuYoxOCNDyWGuY2QuDhH0TY58aR81FersF5tTn0OZvtcjHJ4+PpKjHerjKs8CmwgDXcUWzP/zQT0HEs3Y+sZUUBFapJxs8TVAX2mZLAfnH4WS9GQf8DZv2ZF6R2PN8XE/gcbw1Gkpt4cedwIk59kk0oES1gJIXFIigIsQjYhf36zdxXQ0x6xnEK3avKuN/6v9Z34MsfRQTQSI2y0sVEHKrsjynGbYklPG/DDzBZsdvRQhnibP/SesCniMFd7yoDKIfid7MsrnTxZ3oupWZQhE2thth0/BaOA9tNvnRUwsXPPWYQxi3faYVCn1JXOalOxa04iMSJ2R07IIrU67prGfDg+ur6CXriRUYMGs284pRu6gNYOO4/xgd/asYVnx+h9j1VBotogkjFECIVnKSrnWbHkz9ExN1qGt3Wxt+M8CunzvhQYxqDBcLXu3S6GU9wgHgy1Z0PFoaBaU+PakOglvjEldMV80wBNxv7PX74h890RC+zYYk6an1JMDm20aAh3onXBFz9vZXE0+neYsRnSXsWANMvUBiOjs0eNfwQLbo="
     }
   ]
 }
