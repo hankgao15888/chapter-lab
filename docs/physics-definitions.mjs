@@ -77,6 +77,14 @@ function createPaperContent(paper, element) {
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
           references.append(link);
+          const ref = paper.id === 'ph03' && /^(\d{4}) 年 (\d+) 月 Q(\d+)/.exec(label);
+          if (ref) {
+            const button = element('button', 'p3-action', '知识点解析');
+            button.type = 'button';
+            button.dataset.ph03Explain = `oxford-aqa-international-physics-${ref[1]}-${ref[2].padStart(2,'0')}-PH03-Q${ref[3]}`;
+            button.setAttribute('aria-label', label + ' 知识点解析');
+            references.append(button);
+          }
         }
         card.append(references);
         cards.append(card);

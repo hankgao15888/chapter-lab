@@ -126,7 +126,7 @@ document.addEventListener('toggle',event=>{
  const answer=window.ChapterLabPetReviewed?.get(QM.get(details.dataset.petReviewed));
  if(answer)window.ChapterLabPetTutor.showReviewed(details.lastElementChild,answer);
 },true);
-function card(q){const ch=qCh(q),done=saved.practice[q.id],added=state.basket.includes(q.id);return `<article class="question-card" data-id="${q.id}"><div class="card-top">${badge(q.board)}<span>${q.year} · ${esc(q.sourceUnit)}</span><span>原题 Q${q.number}</span><span class="tag" data-practice-status="${esc(q.id)}" ${done?'':'hidden'}>${done==='wrong'?'↺ 错题':done==='correct'?'✓ 已掌握':''}</span><span class="difficulty">${DIFF[q.difficulty]}（估计） · ${q.marks??'?'} 分</span></div><h3>${ch.length?ch.map(c=>esc(CH.get(c).zh)).join(' / '):'待归类 · 请对照原题核对'} <span class="tag">${saved.overrides[q.id]?'已调整':'自动匹配建议'}</span></h3><p class="snippet">${esc(q.text.slice(0,240))}</p>${q.materialNote?`<p class="material-note">${esc(q.materialNote)}</p>`:''}${q.withdrawn?`<p class="material-note">${esc(q.answerNote)}</p>`:''}<div class="tags">${ch.map(c=>`<span class="tag">${esc(CH.get(c).code)}</span>`).join('')}<span class="tag">${q.images.length?q.images.length+' 张原题图':'可直接加载原题'} · 原卷第 ${[...new Set(originalParts(q).map(p=>p.page))].join('、')} 页</span></div><div class="card-bottom"><button class="text-button" data-action="expand">查看原题 ▾</button><a class="text-button" href="${q.qp}#page=${originalParts(q)[0]?.page||1}" target="_blank" rel="noopener">原卷 ↗</a>${q.ms?`<a class="text-button" href="${q.ms}" target="_blank" rel="noopener">评分标准 ↗</a>`:''}<button class="text-button" data-action="map">调整章节</button>${wrongButton(q)}<button class="add ${added?'added':''}" data-action="add" ${q.autoSelectable===false||q.withdrawn?'disabled':''}>${q.withdrawn?'官方已作废':q.autoSelectable===false?'缺配套材料':added?'✓ 已加入':'＋ 加入练习卷'}</button></div><div class="expand-slot"></div><div class="mapping-slot"></div>${reviewedContent(q)}${answers.content(q)}</article>`;}
+function card(q){const ch=qCh(q),done=saved.practice[q.id],added=state.basket.includes(q.id);return `<article class="question-card" data-id="${q.id}"><div class="card-top">${badge(q.board)}<span>${q.year} · ${esc(q.sourceUnit)}</span><span>原题 Q${q.number}</span><span class="tag" data-practice-status="${esc(q.id)}" ${done?'':'hidden'}>${done==='wrong'?'↺ 错题':done==='correct'?'✓ 已掌握':''}</span><span class="difficulty">${DIFF[q.difficulty]}（估计） · ${q.marks??'?'} 分</span></div><h3>${ch.length?ch.map(c=>esc(CH.get(c).zh)).join(' / '):'待归类 · 请对照原题核对'} <span class="tag">${saved.overrides[q.id]?'已调整':'自动匹配建议'}</span></h3><p class="snippet">${esc(q.text.slice(0,240))}</p>${q.materialNote?`<p class="material-note">${esc(q.materialNote)}</p>`:''}${q.withdrawn?`<p class="material-note">${esc(q.answerNote)}</p>`:''}<div class="tags">${ch.map(c=>`<span class="tag">${esc(CH.get(c).code)}</span>`).join('')}<span class="tag">${q.images.length?q.images.length+' 张原题图':'可直接加载原题'} · 原卷第 ${[...new Set(originalParts(q).map(p=>p.page))].join('、')} 页</span></div><div class="card-bottom"><button class="text-button" data-action="expand">查看原题 ▾</button>${ph03Button(q)}<a class="text-button" href="${q.qp}#page=${originalParts(q)[0]?.page||1}" target="_blank" rel="noopener">原卷 ↗</a>${q.ms?`<a class="text-button" href="${q.ms}" target="_blank" rel="noopener">评分标准 ↗</a>`:''}<button class="text-button" data-action="map">调整章节</button>${wrongButton(q)}<button class="add ${added?'added':''}" data-action="add" ${q.autoSelectable===false||q.withdrawn?'disabled':''}>${q.withdrawn?'官方已作废':q.autoSelectable===false?'缺配套材料':added?'✓ 已加入':'＋ 加入练习卷'}</button></div><div class="expand-slot"></div><div class="mapping-slot"></div>${reviewedContent(q)}${answers.content(q)}</article>`;}
 function bindCards(selector='#questionList'){$$(selector+' article').forEach(el=>{const q=QM.get(el.dataset.id);el.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{
  if(b.dataset.action==='add'){const i=state.basket.indexOf(q.id);i>=0?state.basket.splice(i,1):state.basket.push(q.id);b.classList.toggle('added',i<0);b.textContent=i<0?'✓ 已加入':'＋ 加入练习卷';updateBasket();}
  if(b.dataset.action==='expand'){const slot=el.querySelector('.expand-slot');if(slot.innerHTML){slot.innerHTML='';b.textContent='查看原题 ▾';return;}slot.innerHTML=`<div class="question-images">${questionContent(q)}<div class="actions"><button class="quiet" data-result="correct">✓ 我已掌握</button><button class="quiet" data-result="wrong">↺ 收录错题</button><button class="quiet" data-result="clear">清除状态</button></div></div>`;slot.querySelectorAll('[data-result]').forEach(bt=>bt.onclick=()=>{setPractice(q.id,bt.dataset.result);});b.textContent='收起原题 ▴';ChapterLabQuestions.load(q).catch(()=>{});}
@@ -140,7 +140,7 @@ let archiveRows=[],archiveShown=0;
 function appendPapers(){
  if(state.view!=='papers'||archiveShown>=archiveRows.length)return;
  const next=archiveRows.slice(archiveShown,archiveShown+archiveBatch);
- $('#paperList').insertAdjacentHTML('beforeend',next.map(p=>`<div class="archive-row">${badge(p.board)}<div><strong>${esc(p.title)}</strong><small>${esc(p.unit)} · ${SUBJECT[p.subject]}</small></div>${DB.importedPapers.includes(p.id)?'<span class="tag">已拆题</span>':`<span class="tag">${esc(DB.coverage?.unavailable?.find(item=>item.id===p.id)?.reason||'暂未拆题')}</span>`}<div class="row-links"><a href="${esc(p.qp)}" target="_blank" rel="noopener">试题原卷 ↗</a>${p.ms?`<a href="${esc(p.ms)}" target="_blank" rel="noopener">评分标准 ↗</a>`:'<span>暂无答案链接</span>'}</div></div>`).join(''));
+ $('#paperList').insertAdjacentHTML('beforeend',next.map(p=>`<div class="archive-row">${badge(p.board)}<div><strong>${esc(p.title)}</strong><small>${esc(p.unit)} · ${SUBJECT[p.subject]}</small></div>${DB.importedPapers.includes(p.id)?'<span class="tag">已拆题</span>':`<span class="tag">${esc(DB.coverage?.unavailable?.find(item=>item.id===p.id)?.reason||'暂未拆题')}</span>`}<div class="row-links">${ph03Button(p)}<a href="${esc(p.qp)}" target="_blank" rel="noopener">试题原卷 ↗</a>${p.ms?`<a href="${esc(p.ms)}" target="_blank" rel="noopener">评分标准 ↗</a>`:'<span>暂无答案链接</span>'}</div></div>`).join(''));
  archiveShown+=next.length;
  $('#paperMore').hidden=archiveShown>=archiveRows.length;
  $('#paperCount').textContent='已显示 '+archiveShown+' / '+archiveRows.length+' 份试卷';
@@ -311,6 +311,59 @@ $('#notebookPractice').onclick=()=>{
  renderChapters();renderBank();switchView('bank');smartInfo();$('#smartDialog').showModal();
 };
 function switchView(view){if(view==='notebook')state.notebookSubject=null;state.view=view;document.body.dataset.view=view;$$('.view').forEach(x=>x.classList.add('hidden'));$('#'+view+'View').classList.remove('hidden');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#basket').classList.toggle('study-hidden',view==='study'||view==='definitions');if(view==='papers')renderPapers();if(view==='history')renderHistory();if(view==='notebook')renderNotebook();if(view==='definitions')loadPhysicsDefinitions();}
+function ph03Button(record){
+ if(record.board!=='oxford-aqa-international'||record.subject!=='physics')return '';
+ const paper=record.paperId||record.id;
+ if(!/^oxford-aqa-international-physics-\d{4}-(01|06)-PH03$/.test(paper))return '';
+ if(record.paperId && record.id!==paper+'-Q'+record.number)return '';
+ return `<button class="p3-action" type="button" data-ph03-explain="${esc(record.id)}">知识点解析</button>`;
+}
+function ph03Context(q){
+ const match=/^oxford-aqa-international-physics-(\d{4}-\d{2})-PH03-Q(\d+)$/.exec(q.id);
+ if(!match)return '';
+ const shared={
+  '2025-01':[21,'正方形线圈边长 0.12 m，共 20 匝。在 45 mT 的匀强磁场中以 75 Hz 转动，转轴垂直于磁场。'],
+  '2023-01':[15,'2.2 mF 的电容器通过 10 kΩ 电阻放电，电压由 12 V 降至 6 V。'],
+  '2022-06':[18,'电子以速度 v 向右运动，处于电场 E 和磁场 B 中。'],
+  '2022-01':[9,'质量为 m、电荷量为 +Q 的粒子以水平速度 v 垂直进入水平匀强磁场 B，磁场区域高度为 h，忽略重力。']
+ }[match[1]];
+ if(!shared||![shared[0],shared[0]+1].includes(Number(match[2])))return '';
+ return `<p class="material-note">Q${shared[0]}–${shared[0]+1} 共用条件 · ${shared[1]}</p>`;
+}
+const ph03Module=()=>import('./physics-definitions/ph03.mjs?v=1');
+const p3Panel=$('#ph03Notes');
+if(p3Panel)p3Panel.ontoggle=async()=>{
+ const host=$('#ph03Library');
+ if(!p3Panel.open||host.dataset.ready)return;
+ host.dataset.ready='loading';
+ host.textContent='正在加载章节笔记…';
+ try{
+  const {mountNotes}=await ph03Module();
+  mountNotes(host,esc);
+  host.dataset.ready='yes';
+ }catch{
+  delete host.dataset.ready;
+  host.textContent='章节笔记加载失败，请收起后重新展开。';
+ }
+};
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-ph03-explain],[data-ph03-open]');
+ if(!button||button.closest('#ph03Dialog')||button.disabled)return;
+ const id=button.dataset.ph03Explain||button.dataset.ph03Open;
+ button.setAttribute('aria-busy','true');
+ try{
+  await loadSubjects(['physics']);
+  if(!button.isConnected)return;
+  if(button.dataset.ph03Open){showAssistantQuestion(QM.get(id));return;}
+  const {explain}=await ph03Module();
+  explain(id,{
+   dialog:$('#ph03Dialog'),esc,getQuestion:key=>QM.get(key),
+   practice:q=>`<div class="assistant-practice">${wrongButton(q)}<a class="text-button" href="${esc(q.qp)}#page=${originalParts(q)[0]?.page||1}" target="_blank" rel="noopener">查看原试卷 ↗</a></div>${questionContent(q)}${answers.content(q)}`,
+   load:q=>ChapterLabQuestions.load(q)
+  });
+ }catch{toast('暂时无法打开这道 P3 真题，请检查网络后重试。');}
+ finally{button.removeAttribute('aria-busy');}
+});
 function loadPhysicsDefinitions(){
  const host=$('#physicsDefinitions');
  if(host.dataset.state==='loading')return;
@@ -320,7 +373,7 @@ function loadPhysicsDefinitions(){
  }
  host.dataset.state='loading';
  host.textContent='正在加载物理定义…';
- import('./physics-definitions.mjs?v=4').then(({mountPhysicsDefinitions})=>{
+ import('./physics-definitions.mjs?v=5').then(({mountPhysicsDefinitions})=>{
   mountPhysicsDefinitions(host);
   host.dataset.state='ready';
  }).catch(()=>{
@@ -355,7 +408,7 @@ function paperHtml(qs,includeAnswers,forPrint=false){
  const body=qs.map((q,i)=>{
   const omit=q.contextKey&&contexts.has(q.contextKey);
   if(q.contextKey)contexts.add(q.contextKey);
-  return `<section class="paper-question"><div class="qhead"><strong>${i+1}. ${qCh(q).map(c=>esc(CH.get(c).zh)).join(' / ')||'待归类'}</strong><span>${q.marks??'?'} 分</span></div>${forPrint?'':`<div class="paper-practice-actions">${wrongButton(q)}</div>`}<div class="qsource">${BOARD[q.board]} · ${esc(q.title)} · 原题 Q${q.number} · 原卷页 ${originalParts(q).map(p=>p.page).join('、')}</div>${q.contextPartsCount?`<p class="print-note">${omit?'阅读材料见本卷前题。':'本题所需阅读材料与图表列于下方。'}</p>`:''}${questionContent(q,omit)}${!includeAnswers&&!forPrint?reviewedContent(q)+answers.content(q):''}</section>`;
+  return `<section class="paper-question"><div class="qhead"><strong>${i+1}. ${qCh(q).map(c=>esc(CH.get(c).zh)).join(' / ')||'待归类'}</strong><span>${q.marks??'?'} 分</span></div>${forPrint?'':`<div class="paper-practice-actions">${ph03Button(q)}${wrongButton(q)}</div>`}<div class="qsource">${BOARD[q.board]} · ${esc(q.title)} · 原题 Q${q.number} · 原卷页 ${originalParts(q).map(p=>p.page).join('、')}</div>${q.contextPartsCount?`<p class="print-note">${omit?'阅读材料见本卷前题。':'本题所需阅读材料与图表列于下方。'}</p>`:''}${questionContent(q,omit)}${!includeAnswers&&!forPrint?reviewedContent(q)+answers.content(q):''}</section>`;
  }).join('');
  const index=includeAnswers?`<section class="answer-section"><h2>官方答案与解析</h2><p class="print-note">按本卷题目顺序列出对应官方答案、计算过程和评分细则。选择题若官方只给出选项，会单独说明。</p>${qs.map((q,i)=>`<section class="paper-answer"><h3>${i+1}. 原题 Q${esc(q.number)}</h3>${answers.content(q,false)}</section>`).join('')}</section>`:'';
  return body+index;
@@ -439,7 +492,7 @@ function questionVisual(q,omitContext=false){
  return `<div class="question-loading" role="status"><span class="loading-dot"></span><strong>正在加载真实题目…</strong><p>原题 Q${q.number} · ${q.parts.length} 个题图区域。公式与图表将随题目一同显示。</p></div>`;
 }
 function questionContent(q,omitContext=false){
- return `<section data-question-zoom>${window.ChapterLabZoom?.controls({capture:true})||''}<div data-zoom-viewport tabindex="0" aria-label="题目预览"><div class="question-visual" data-zoom-surface data-question-visual="${esc(q.id)}" data-omit-context="${omitContext?'1':'0'}">${questionVisual(q,omitContext)}</div></div></section>`;
+ return `${ph03Context(q)}<section data-question-zoom>${window.ChapterLabZoom?.controls({capture:true})||''}<div data-zoom-viewport tabindex="0" aria-label="题目预览"><div class="question-visual" data-zoom-surface data-question-visual="${esc(q.id)}" data-omit-context="${omitContext?'1':'0'}">${questionVisual(q,omitContext)}</div></div></section>`;
 }
 ChapterLabQuestions.subscribe(id=>{
  const q=QM.get(id);if(!q)return;
@@ -499,7 +552,7 @@ function showAssistantQuestion(question){
  const result=saved.practice[question.id];
  $('#assistantQuestionContent').innerHTML=`
   <div class="assistant-practice">
-   ${wrongButton(question)}
+   ${ph03Button(question)}${wrongButton(question)}
    <button class="quiet" type="button" data-question-id="${esc(question.id)}" data-notebook-result="correct">我已掌握</button>
    <span class="tag" data-practice-status="${esc(question.id)}" ${result?'':'hidden'}>${result==='wrong'?'待掌握':result==='correct'?'已掌握':''}</span>
    <a class="text-button" href="${esc(question.qp)}#page=${originalParts(question)[0]?.page||1}" target="_blank" rel="noopener">查看原试卷 ↗</a>
