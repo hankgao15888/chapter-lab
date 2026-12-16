@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-26T11:10:23.385Z",
+  "updatedAt": "2026-12-16T14:13:52.525Z",
   "accounts": {
     "612458061e97d2d838f1ef94616bc9b82dacb85bbbdb261dd0fb6350a4c364b7": [
       {
@@ -200,6 +200,16 @@
         "hash": "SB1AXZKfE1/oUArZmyzqq4CWbWaUInCoBIrOkRdL+Ok=",
         "iterations": 310000,
         "createdAt": "2026-11-26T10:30:37.662Z"
+      }
+    ],
+    "38ca9c8ffe43c9b405a379548af8ef6833743963d6317163c9599927780e3a1f": [
+      {
+        "version": 1,
+        "nameHash": "38ca9c8ffe43c9b405a379548af8ef6833743963d6317163c9599927780e3a1f",
+        "salt": "ZRfuv8wR6CsaICF/xHLTTA==",
+        "hash": "3KxD7cIPiwbzMDetKMAiC6hZyvSnBg8G7LBxZuLVfSs=",
+        "iterations": 310000,
+        "createdAt": "2026-12-16T08:25:59.793Z"
       }
     ]
   },
