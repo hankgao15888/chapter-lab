@@ -1,6 +1,6 @@
 // Each course has its own question index, formula cache and back stack.
 export function createRevision({chapters, notes, questions, chart, subparts, singleFormulae={},
-  prefix, code, course, example, noteLabel}) {
+  prefix, code, course, example, noteLabel, displayCode=code}) {
   const topics = new Map(notes.map(note => [note.id, note]));
   const related = new Map(notes.map(note => [note.id, []]));
   const index = new Map();
@@ -127,7 +127,7 @@ export function createRevision({chapters, notes, questions, chart, subparts, sin
       const options = group.map(r=>`<option value="${r.id}" ${item === r ? 'selected':''}>Q${r.number} · ${esc(topics.get(r.ids[0]).title)}</option>`);
       body.innerHTML = `<div class="p3-picker">
         ${history.length ? '<button type="button" class="quiet" data-p3-back>← 返回上题</button>' : ''}
-        <strong>OxfordAQA · ${code} · ${item.session}</strong>
+        <strong>OxfordAQA · ${displayCode} · ${item.session}</strong>
         <select aria-label="切换本卷题号">${options.join('')}</select>
         </div>
         <details class="p3-question"><summary>查看原题与官方解答 · Q${item.number}</summary><div></div></details>

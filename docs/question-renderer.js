@@ -80,8 +80,8 @@
    for(const part of q.parts){
     const url=part.qp||q.renderQp||q.qp;
     if(!sources.has(url))sources.set(url,await acquire(url));
-    // FP2 matrices on the first line can extend above the question number.
-    const first=part===q.parts[0] && !part.exact && q.paperId?.endsWith('-FP2');
+    // P2 and FP2 matrices on the first line can extend above the question number.
+    const first=part===q.parts[0] && !part.exact && /^oxford-aqa-international-(?:mathematics-\d{4}-\d\d-P2|furthermathematics-\d{4}-\d\d-FP2)$/.test(q.paperId);
     const box=part.box;
     const crop=first && box[1]>45 && box[1]<140 ? {...part,box:[box[0],45,box[2],box[3]]} : part;
     rendered.push(await renderPart(sources.get(url).pdf,q,crop,url));

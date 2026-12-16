@@ -147,7 +147,12 @@ function appendPapers(){
 }
 function renderPapers(){
  const term=$('#paperSearch').value.trim().toLowerCase();
- archiveRows=DB.papers.filter(p=>p.subject===state.subject&&`${p.title} ${p.unit} ${BOARD[p.board]} ${p.year}`.toLowerCase().includes(term));
+ archiveRows=DB.papers.filter(p=>{
+  if(p.subject!==state.subject)return false;
+  const aliases=p.subject==='mathematics' && p.board==='oxford-aqa-international' && p.id.endsWith('-P2')
+    ? ' MA03 普数 P3 普数P3 Paper 3 Paper3' : '';
+  return `${p.title} ${p.unit} ${BOARD[p.board]} ${p.year}${aliases}`.toLowerCase().includes(term);
+ });
  archiveShown=0;
  $('#paperList').innerHTML=archiveRows.length?'':'<div class="empty-state">没有匹配的试卷。</div>';
  $('#paperMore').hidden=!archiveRows.length;
@@ -316,7 +321,8 @@ function ph03Button(record){
  const paper=record.paperId||record.id;
  const physics=record.subject==='physics' && /^oxford-aqa-international-physics-\d{4}-(01|06)-PH03$/.test(paper);
  const further=record.subject==='furthermathematics' && /^oxford-aqa-international-furthermathematics-\d{4}-(01|06)-FP2$/.test(paper);
- if(!physics&&!further)return '';
+ const maths=record.subject==='mathematics' && /^oxford-aqa-international-mathematics-\d{4}-(01|06)-P2$/.test(paper);
+ if(!physics&&!further&&!maths)return '';
  if(record.paperId && record.id!==paper+'-Q'+record.number)return '';
  return `<button class="p3-action" type="button" data-ph03-explain="${esc(record.id)}">知识点解析</button>`;
 }
@@ -334,7 +340,13 @@ function ph03Context(q){
 }
 const ph03Module=()=>import('./physics-definitions/ph03.mjs?v=3');
 const fp2Module=()=>import('./fp2/index.mjs?v=1');
-for(const [unit, getModule] of [['ph03',ph03Module],['fp2',fp2Module]]){
+const mathsP2Module=()=>import('./p2/index.mjs?v=1');
+const revisionCourses={
+ physics:['ph03',ph03Module],
+ furthermathematics:['fp2',fp2Module],
+ mathematics:['p2',mathsP2Module]
+};
+for(const [unit, getModule] of Object.values(revisionCourses)){
  const p3Panel=$('#'+unit+'Notes');
  if(!p3Panel)continue;
  p3Panel.ontoggle=async()=>{
@@ -358,8 +370,10 @@ document.addEventListener('click',async event=>{
  const id=button.dataset.ph03Explain||button.dataset.ph03Open;
  button.setAttribute('aria-busy','true');
  try{
-  const further=id.startsWith('oxford-aqa-international-furthermathematics-');
-  await loadSubjects([further?'furthermathematics':'physics']);
+  const subject=Object.keys(revisionCourses).find(key=>id.startsWith('oxford-aqa-international-'+key+'-'));
+  if(!subject)return;
+  const [,getModule]=revisionCourses[subject];
+  await loadSubjects([subject]);
   if(!button.isConnected)return;
   if(button.dataset.ph03Open){
    showAssistantQuestion(QM.get(id));
@@ -374,7 +388,7 @@ document.addEventListener('click',async event=>{
    }
    return;
   }
-  const {explain}=await (further?fp2Module:ph03Module)();
+  const {explain}=await getModule();
   explain(id,{
    dialog:$('#ph03Dialog'),esc,getQuestion:key=>QM.get(key),partIndex:Number(button.dataset.partIndex||0),
    practice:q=>`<div class="assistant-practice">${wrongButton(q)}<a class="text-button" href="${esc(q.qp)}#page=${originalParts(q)[0]?.page||1}" target="_blank" rel="noopener">查看原试卷 ↗</a></div>${questionContent(q)}${answers.content(q)}`,
