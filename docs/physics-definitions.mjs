@@ -83,6 +83,7 @@ function createPaperContent(paper, element) {
             button.type = 'button';
             button.dataset.ph03Explain = `oxford-aqa-international-physics-${ref[1]}-${ref[2].padStart(2,'0')}-PH03-Q${ref[3]}`;
             button.setAttribute('aria-label', label + ' 知识点解析');
+            button.dataset.partIndex=String(Number(label.match(/Q\d+\.(\d+)/)?.[1]||1)-1);
             references.append(button);
           }
         }

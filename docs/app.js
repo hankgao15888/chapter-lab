@@ -330,7 +330,7 @@ function ph03Context(q){
  if(!shared||![shared[0],shared[0]+1].includes(Number(match[2])))return '';
  return `<p class="material-note">Q${shared[0]}–${shared[0]+1} 共用条件 · ${shared[1]}</p>`;
 }
-const ph03Module=()=>import('./physics-definitions/ph03.mjs?v=1');
+const ph03Module=()=>import('./physics-definitions/ph03.mjs?v=2');
 const p3Panel=$('#ph03Notes');
 if(p3Panel)p3Panel.ontoggle=async()=>{
  const host=$('#ph03Library');
@@ -354,10 +354,15 @@ document.addEventListener('click',async event=>{
  try{
   await loadSubjects(['physics']);
   if(!button.isConnected)return;
-  if(button.dataset.ph03Open){showAssistantQuestion(QM.get(id));return;}
+  if(button.dataset.ph03Open){
+   showAssistantQuestion(QM.get(id));
+   const explainButton=$('#assistantQuestionContent [data-ph03-explain]');
+   if(explainButton)explainButton.dataset.partIndex=button.dataset.partIndex||'0';
+   return;
+  }
   const {explain}=await ph03Module();
   explain(id,{
-   dialog:$('#ph03Dialog'),esc,getQuestion:key=>QM.get(key),
+   dialog:$('#ph03Dialog'),esc,getQuestion:key=>QM.get(key),partIndex:Number(button.dataset.partIndex||0),
    practice:q=>`<div class="assistant-practice">${wrongButton(q)}<a class="text-button" href="${esc(q.qp)}#page=${originalParts(q)[0]?.page||1}" target="_blank" rel="noopener">查看原试卷 ↗</a></div>${questionContent(q)}${answers.content(q)}`,
    load:q=>ChapterLabQuestions.load(q)
   });
@@ -373,7 +378,7 @@ function loadPhysicsDefinitions(){
  }
  host.dataset.state='loading';
  host.textContent='正在加载物理定义…';
- import('./physics-definitions.mjs?v=5').then(({mountPhysicsDefinitions})=>{
+ import('./physics-definitions.mjs?v=6').then(({mountPhysicsDefinitions})=>{
   mountPhysicsDefinitions(host);
   host.dataset.state='ready';
  }).catch(()=>{

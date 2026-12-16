@@ -1,6 +1,8 @@
-import {chapters, notes} from './ph03-notes.mjs?v=1';
+import {chapters, notes} from './ph03-notes.mjs?v=2';
 import {questions} from './ph03-questions.mjs?v=1';
 import {chart} from './ph03-charts.mjs?v=1';
+import {subparts} from './ph03-parts.mjs?v=1';
+import {singleFormulae} from './ph03-single.mjs?v=1';
 
 const prefix = 'oxford-aqa-international-physics-';
 const topics = new Map(notes.map(note => [note.id, note]));
@@ -13,16 +15,23 @@ for (const [session, entries] of Object.entries(questions)) {
   papers.set(paper, rows);
   for (const [number, [ids, hint]] of Object.entries(entries)) {
     const id = paper + '-Q' + number;
-    const row = {id, paper, session, number, ids, hint, label: session.replace('-', '.') + ' · Q' + number};
+    const parts = (subparts[session][number] || []).map(([topic, approach, equations, english], i) => ({
+      topic, approach, equations: equations ? equations.split(';') : [], english, label: 'Q'+number+'.'+(i+1),
+    }));
+    const row = {id, paper, session, number, parts, ids:[...new Set([...ids,...parts.map(p=>p.topic)])], hint, label: session.replace('-', '.') + ' · Q' + number};
     rows.push(row);
     index.set(id, row);
-    for (const topic of ids) related.get(topic).push(row);
+    for (const topic of row.ids) related.get(topic).push(row);
   }
 }
 
 function links(note, current) {
   const rows = related.get(note.id);
-  const button = row => `<button type="button" data-ph03-open="${row.id}" ${row.id === current ? 'disabled aria-current="true"' : ''}>${row.label}${row.id === current ? ' · 本题' : ''}</button>`;
+  const button = row => {
+    const matches=row.parts.filter(p=>p.topic===note.id);
+    const label=matches.length ? row.session.replace('-','.')+' · '+matches.map(p=>p.label).join(' / ') : row.label;
+    return `<button type="button" data-ph03-open="${row.id}" data-part-index="${Math.max(0,row.parts.indexOf(matches[0]))}" ${row.id === current ? 'disabled aria-current="true"' : ''}>${label}${row.id === current ? ' · 本题' : ''}</button>`;
+  };
   const top = rows.slice(0, 5);
   return `<footer class="p3-practice"><strong>对应真题 · ${rows.length}</strong>
     <div class="p3-links">${top.map(button).join('')}</div>
@@ -39,7 +48,7 @@ function card(n, esc, current) {
     ).join(''));
   }
   return `<article class="p3-note" data-topic="${n.id}">
-    <div class="p3-meta"><span>PH03 · ${n.section}</span><span>手写笔记 第 ${esc(n.pages)} 页</span></div>
+    <div class="p3-meta"><span>PH03 · ${n.section}</span><span>${n.pages ? '手写笔记 第 '+esc(n.pages)+' 页' : '真题补充笔记'}</span></div>
     <h4>${esc(n.title)} <small lang="en">${esc(n.english)}</small></h4>
     <p>${esc(n.rule)}</p>
     <div class="p3-formula" tabindex="0">${formulae.get(n.id) || esc(n.formula)}</div>
@@ -88,13 +97,32 @@ export function mountNotes(host, esc) {
   render();
 }
 
+export function partContent(item, selected, esc) {
+  const part = item.parts[selected];
+  const equations=part?.equations || singleFormulae[item.session]?.[item.number]?.split(';') || [];
+  const formula = equations.map(eq=>globalThis.katex
+    ? globalThis.katex.renderToString(eq,{displayMode:true,trust:false})
+    : esc(eq)).join('');
+  if (!part) return `<div class="p3-hint"><b>Q${item.number}　解题切入点</b><p>${esc(item.hint)}</p>
+    ${formula ? `<strong>本题公式</strong><div class="p3-formula" tabindex="0">${formula}</div>` : ''}</div>
+    ${item.ids.map(id=>card(topics.get(id),esc,item.id)).join('')}`;
+  const note=topics.get(part.topic);
+  return `<section class="p3-hint" aria-label="${part.label} 解析">
+    <b>${part.label}　${part.english ? '作答思路' : '解题步骤'}</b>
+    <p>${esc(part.approach)}</p>
+    ${formula ? `<strong>本问公式</strong><div class="p3-formula" tabindex="0">${formula}</div>` : ''}
+    ${part.english ? `<strong>英文作答示例</strong><p lang="en">${esc(part.english)}</p>` : ''}
+  </section>
+  <h3 class="p3-subheading">本问知识点笔记</h3>${card(note,esc,item.id)}`;
+}
+
 export function explain(target, api) {
   const {dialog, esc, getQuestion, practice, load} = api;
   const body = dialog.querySelector('.p3-body');
   const row = index.get(target) || papers.get(target)?.[0];
   if (!row) throw Error('无法匹配 PH03 真题');
   const history = [];
-  function show(item, withQuestion = false) {
+  function show(item, withQuestion = false, initial = 0) {
     const q = getQuestion(item.id);
     const group = papers.get(item.paper);
     const options = group.map(r=>`<option value="${r.id}" ${item === r ? 'selected':''}>Q${r.number} · ${esc(topics.get(r.ids[0]).title)}</option>`);
@@ -104,8 +132,10 @@ export function explain(target, api) {
       <select aria-label="切换本卷题号">${options.join('')}</select>
       </div>
       <details class="p3-question"><summary>查看原题与官方解答 · Q${item.number}</summary><div></div></details>
-      <div class="p3-hint"><b>Q${item.number}　解题切入点</b><p>${esc(item.hint)}</p></div>
-      ${item.ids.map(id=>card(topics.get(id),esc,item.id)).join('')}`;
+      ${item.parts.length ? `<div class="p3-tabs p3-parts" role="group" aria-label="按小题查看笔记">
+        ${item.parts.map((p,i)=>`<button type="button" data-part="${i}">${p.label}</button>`).join('')}
+        <button type="button" data-part="-1">整题概览</button></div>` : ''}
+      <div class="p3-focus"></div>`;
     const original = body.querySelector('.p3-question');
     original.ontoggle = () => {
       if (!original.open || !original.isConnected || original.lastElementChild.childElementCount) return;
@@ -113,22 +143,31 @@ export function explain(target, api) {
       load(q).catch(()=>{});
     };
     original.open = withQuestion;
-    function next(id, open) {
-      history.push({item, scroll:dialog.scrollTop, open:original.open});
-      show(index.get(id), open);
+    let selected;
+    function next(id, open, part = 0) {
+      history.push({item, scroll:dialog.scrollTop, open:original.open,selected});
+      show(index.get(id), open, part);
       dialog.scrollTop = 0;
       body.querySelector('select').focus({preventScroll:true});
     }
     body.querySelector('select').onchange = e=>next(e.target.value,false);
-    for (const b of body.querySelectorAll('[data-ph03-open]')) b.onclick = ()=>next(b.dataset.ph03Open,true);
+    const tabs=body.querySelectorAll('[data-part]');
+    function choose(part) {
+      selected=item.parts[part] || part===-1 ? part : 0;
+      for(const b of tabs)b.setAttribute('aria-pressed',String(Number(b.dataset.part)===selected));
+      body.querySelector('.p3-focus').innerHTML=partContent(item,selected,esc);
+      for(const b of body.querySelectorAll('[data-ph03-open]'))b.onclick=()=>next(b.dataset.ph03Open,true,Number(b.dataset.partIndex));
+    }
+    for(const b of tabs)b.onclick=()=>choose(Number(b.dataset.part));
+    choose(initial);
     const back = body.querySelector('[data-p3-back]');
     if (back) back.onclick = () => {
       const last = history.pop();
-      show(last.item, last.open);
+      show(last.item, last.open, last.selected);
       dialog.scrollTop = last.scroll;
     };
   }
-  show(row);
+  show(row,false,api.partIndex);
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   dialog.onclose = () => body.replaceChildren();

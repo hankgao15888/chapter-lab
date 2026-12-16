@@ -59,6 +59,11 @@ body[data-view="definitions"] .library-only {
 .p3-question summary {padding:14px 0;font-size:14px}
 .p3-hint {margin:14px 0;padding:14px 18px;background:#e3f1ea;color:#174c40;border-radius:10px}
 .p3-hint p {margin:5px 0 0}
+.p3-hint strong {display:block;font-size:13px;margin:13px 0 5px;color:#285949}
+.p3-hint .p3-formula {background:#fff}
+.p3-hint p[lang=en] {font:17px/1.55 Georgia,serif}
+.p3-body .p3-parts button {flex:0 1 auto;min-width:52px;padding:8px 11px;font-size:14px}
+.p3-parts button[aria-pressed=true] {box-shadow:inset 0 -3px #9ad8ac}
 @media(max-width:600px){
   #ph03Notes .definitions-paper-content,.p3-body {padding:10px}
   .p3-tools input,.p3-tools select,.p3-picker select {font-size:16px}
