@@ -312,9 +312,11 @@ $('#notebookPractice').onclick=()=>{
 };
 function switchView(view){if(view==='notebook')state.notebookSubject=null;state.view=view;document.body.dataset.view=view;$$('.view').forEach(x=>x.classList.add('hidden'));$('#'+view+'View').classList.remove('hidden');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#basket').classList.toggle('study-hidden',view==='study'||view==='definitions');if(view==='papers')renderPapers();if(view==='history')renderHistory();if(view==='notebook')renderNotebook();if(view==='definitions')loadPhysicsDefinitions();}
 function ph03Button(record){
- if(record.board!=='oxford-aqa-international'||record.subject!=='physics')return '';
+ if(record.board!=='oxford-aqa-international')return '';
  const paper=record.paperId||record.id;
- if(!/^oxford-aqa-international-physics-\d{4}-(01|06)-PH03$/.test(paper))return '';
+ const physics=record.subject==='physics' && /^oxford-aqa-international-physics-\d{4}-(01|06)-PH03$/.test(paper);
+ const further=record.subject==='furthermathematics' && /^oxford-aqa-international-furthermathematics-\d{4}-(01|06)-FP2$/.test(paper);
+ if(!physics&&!further)return '';
  if(record.paperId && record.id!==paper+'-Q'+record.number)return '';
  return `<button class="p3-action" type="button" data-ph03-explain="${esc(record.id)}">知识点解析</button>`;
 }
@@ -330,37 +332,49 @@ function ph03Context(q){
  if(!shared||![shared[0],shared[0]+1].includes(Number(match[2])))return '';
  return `<p class="material-note">Q${shared[0]}–${shared[0]+1} 共用条件 · ${shared[1]}</p>`;
 }
-const ph03Module=()=>import('./physics-definitions/ph03.mjs?v=2');
-const p3Panel=$('#ph03Notes');
-if(p3Panel)p3Panel.ontoggle=async()=>{
- const host=$('#ph03Library');
- if(!p3Panel.open||host.dataset.ready)return;
- host.dataset.ready='loading';
- host.textContent='正在加载章节笔记…';
- try{
-  const {mountNotes}=await ph03Module();
-  mountNotes(host,esc);
-  host.dataset.ready='yes';
- }catch{
-  delete host.dataset.ready;
-  host.textContent='章节笔记加载失败，请收起后重新展开。';
- }
-};
+const ph03Module=()=>import('./physics-definitions/ph03.mjs?v=3');
+const fp2Module=()=>import('./fp2/index.mjs?v=1');
+for(const [unit, getModule] of [['ph03',ph03Module],['fp2',fp2Module]]){
+ const p3Panel=$('#'+unit+'Notes');
+ if(!p3Panel)continue;
+ p3Panel.ontoggle=async()=>{
+  const host=$('#'+unit+'Library');
+  if(!p3Panel.open||host.dataset.ready)return;
+  host.dataset.ready='loading';
+  host.textContent='正在加载章节笔记…';
+  try{
+   const {mountNotes}=await getModule();
+   mountNotes(host,esc);
+   host.dataset.ready='yes';
+  }catch{
+   delete host.dataset.ready;
+   host.textContent='章节笔记加载失败，请收起后重新展开。';
+  }
+ };
+}
 document.addEventListener('click',async event=>{
  const button=event.target.closest('[data-ph03-explain],[data-ph03-open]');
  if(!button||button.closest('#ph03Dialog')||button.disabled)return;
  const id=button.dataset.ph03Explain||button.dataset.ph03Open;
  button.setAttribute('aria-busy','true');
  try{
-  await loadSubjects(['physics']);
+  const further=id.startsWith('oxford-aqa-international-furthermathematics-');
+  await loadSubjects([further?'furthermathematics':'physics']);
   if(!button.isConnected)return;
   if(button.dataset.ph03Open){
    showAssistantQuestion(QM.get(id));
    const explainButton=$('#assistantQuestionContent [data-ph03-explain]');
-   if(explainButton)explainButton.dataset.partIndex=button.dataset.partIndex||'0';
+   if(explainButton){
+    explainButton.dataset.partIndex=button.dataset.partIndex||'0';
+    const partLabel=button.dataset.partLabel;
+    if(partLabel?.includes('(')||partLabel?.includes('.')){
+     $('#assistantQuestionTitle').textContent=SUBJECT[QM.get(id).subject]+' · 原题 '+partLabel;
+     explainButton.textContent=partLabel+' 知识点解析';
+    }
+   }
    return;
   }
-  const {explain}=await ph03Module();
+  const {explain}=await (further?fp2Module:ph03Module)();
   explain(id,{
    dialog:$('#ph03Dialog'),esc,getQuestion:key=>QM.get(key),partIndex:Number(button.dataset.partIndex||0),
    practice:q=>`<div class="assistant-practice">${wrongButton(q)}<a class="text-button" href="${esc(q.qp)}#page=${originalParts(q)[0]?.page||1}" target="_blank" rel="noopener">查看原试卷 ↗</a></div>${questionContent(q)}${answers.content(q)}`,
