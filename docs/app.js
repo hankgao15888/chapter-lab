@@ -519,22 +519,45 @@ activateSubject(state.subject);updateBasket();syncPractice();
 
 
 function questionVisual(q,omitContext=false){
- if(q.images.length)return q.images.slice(omitContext?(q.contextPartsCount||0):0).map(src=>`<img src="${esc(src)}" alt="${esc(BOARD[q.board])} ${esc(q.title)} 原题 Q${q.number}" loading="eager">`).join('');
  const status=ChapterLabQuestions.state(q.id);
- if(status.status==='error')return `<div class="question-load-error" role="status"><strong>这道题暂未加载</strong><p>${esc(status.error)}</p><button class="quiet" data-load-question="${esc(q.id)}">重试加载题目</button> <a href="${esc(q.qp)}#page=${originalParts(q)[0]?.page||1}" target="_blank" rel="noopener">打开原卷 ↗</a></div>`;
- return `<div class="question-loading" role="status"><span class="loading-dot"></span><strong>正在加载真实题目…</strong><p>原题 Q${q.number} · ${q.parts.length} 个题图区域。公式与图表将随题目一同显示。</p></div>`;
+ const complete=q.images.length>0;
+ const pages=complete?q.images:status.preview||[];
+ const shown=pages.slice(omitContext?(q.contextPartsCount||0):0);
+ const images=shown.map(src=>`<img src="${esc(src)}" alt="${esc(BOARD[q.board])} ${esc(q.title)} 原题 Q${q.number}" loading="eager">`).join('');
+ if(complete)return images;
+ const page=q.parts[pages.length]?.page||originalParts(q)[0]?.page||1;
+ const original=`<a href="${esc(q.parts[pages.length]?.qp||q.renderQp||q.qp)}#page=${page}" target="_blank" rel="noopener">打开原卷第 ${page} 页 ↗</a>`;
+ if(status.status==='error')return images+`<div class="question-load-error" role="status"><strong>${shown.length?'后续题图未加载完成':'这道题暂未加载'}</strong><p>${esc(status.error)}</p><button class="quiet" data-load-question="${esc(q.id)}">重试加载题目</button> ${original}</div>`;
+ return images+`<div class="question-loading" role="status"><span class="loading-dot"></span><strong>正在加载原题 Q${q.number} · 第 ${pages.length+1} / ${q.parts.length} 张</strong><p>${original}</p></div>`;
 }
 function questionContent(q,omitContext=false){
  return `${ph03Context(q)}<section data-question-zoom>${window.ChapterLabZoom?.controls({capture:true})||''}<div data-zoom-viewport tabindex="0" aria-label="题目预览"><div class="question-visual" data-zoom-surface data-question-visual="${esc(q.id)}" data-omit-context="${omitContext?'1':'0'}">${questionVisual(q,omitContext)}</div></div></section>`;
 }
-ChapterLabQuestions.subscribe(id=>{
+ChapterLabQuestions.subscribe((id,status)=>{
+ $$('[data-compact-question]').filter(b=>b.dataset.compactQuestion===id).forEach(b=>{b.disabled=status.status==='loading';});
  const q=QM.get(id);if(!q)return;
- $$('[data-question-visual]').filter(el=>el.dataset.questionVisual===id).forEach(el=>el.innerHTML=questionVisual(q,el.dataset.omitContext==='1'));
+ $$('[data-question-visual]').filter(el=>el.dataset.questionVisual===id).forEach(el=>{
+  // Preserve displayed pages and the reader's scroll position as later ones arrive.
+  const next=document.createElement('template');
+  next.innerHTML=questionVisual(q,el.dataset.omitContext==='1');
+  const live=el.querySelectorAll('img'),incoming=next.content.querySelectorAll('img');
+  let kept=0;
+  while(kept<live.length&&live[kept].src===incoming[kept]?.src){incoming[kept++].remove();}
+  while(el.children.length>kept)el.lastElementChild.remove();
+  el.append(next.content);
+ });
  if($('#previewDialog').open)updatePreviewStatus();
 });
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-load-question]');
  if(button){const q=QM.get(button.dataset.loadQuestion);if(q)ChapterLabQuestions.load(q).catch(()=>{});}
+ const reload=event.target.closest('[data-compact-question]');
+ if(reload){
+  const q=QM.get(reload.dataset.compactQuestion);
+  if(!q||reload.disabled)return;
+  reload.disabled=true;
+  ChapterLabQuestions.load(q,{compact:true}).catch(()=>{}).finally(()=>{reload.disabled=false;});
+ }
 });
 const localImageUrls=[];
 $('#importBankBtn').onclick=()=>$('#importDialog').showModal();
@@ -590,6 +613,7 @@ function showAssistantQuestion(question){
    <span class="tag" data-practice-status="${esc(question.id)}" ${result?'':'hidden'}>${result==='wrong'?'待掌握':result==='correct'?'已掌握':''}</span>
    <a class="text-button" href="${esc(question.qp)}#page=${originalParts(question)[0]?.page||1}" target="_blank" rel="noopener">查看原试卷 ↗</a>
   </div>
+  ${ChapterLabQuestions.canReload?.(question)===false?'':`<button class="text-button" type="button" data-compact-question="${esc(question.id)}">题图空白？用兼容模式重载</button>`}
   <div class="question-images">${questionContent(question)}</div>
   ${reviewedContent(question)}${answers.content(question)}`;
  if(!dialog.open)dialog.showModal();
