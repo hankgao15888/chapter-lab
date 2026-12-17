@@ -91,3 +91,31 @@ assert.equal(await alice.getAnswer('alice','alice:copy','q1'),null,'A whole clou
 await alice.remove('alice','alice:copy');
 await alice.remove('alice',a.id);assert.equal(await alice.get('alice',a.id),null);assert.equal((await alice.list('bob')).length,1);
 console.log('PDF IndexedDB transaction contract: atomic bytes/metadata, durable reopen, owner checks, metadata edits and quota failure passed.');
+
+const row={id:'Q1',version:'a',updated:100,files:[blob]};
+assert.deepEqual(await alice.mergeBank('alice',[row]),{changed:true,needsUpload:false});
+assert.equal((await create(idb).bank('alice'))[0].files[0].size,blob.size);
+assert.deepEqual(await alice.bank('bob'),[]);
+assert.deepEqual(await alice.mergeBank('alice',[{...row,updated:99,version:'b'}]),{changed:false,needsUpload:true});
+assert.deepEqual(await alice.mergeBank('alice',[{...row,updated:102,version:'c'}]),{changed:true,needsUpload:false});
+assert.equal((await alice.bank('alice'))[0].version,'c');
+
+// Exercise the touch browser byte-storage path including migration from old Blob entries.
+const vm=await import('node:vm'),fs=await import('node:fs');
+const tablet=vm.createContext({navigator:{maxTouchPoints:5},crypto,Blob});
+vm.runInContext(fs.readFileSync(new URL('../docs/pdf-library-store.js',import.meta.url),'utf8'),tablet);
+const mobile=tablet.ChapterLabPDFStore.create(idb);
+assert.equal(await (await mobile.bank('alice'))[0].files[0].text(),'%PDF example');
+const touchDoc={...a,id:'alice:tablet',questions:[{id:'part'}]};
+await mobile.save(touchDoc,blob);
+await mobile.setAnswer('alice',touchDoc.id,'part',{filename:'answer.pdf',blob});
+const fromPhone=await mobile.snapshot('alice',touchDoc.id);
+assert.equal(await fromPhone.blob.text(),'%PDF example');
+assert.equal(await fromPhone.answers[0].blob.text(),'%PDF example');
+await mobile.mergeBank('alice',[{...row,updated:103,version:'e'}]);
+assert.equal(await (await alice.bank('alice'))[0].files[0].text(),'%PDF example');
+const newTablet=tablet.ChapterLabPDFStore.create(memoryIDB());
+assert(await newTablet.restore('alice',fromPhone));
+assert.equal(await (await newTablet.get('alice',touchDoc.id)).blob.text(),'%PDF example');
+assert.equal(await (await newTablet.getAnswer('alice',touchDoc.id,'part')).blob.text(),'%PDF example');
+console.log('Mobile byte storage: legacy Blob reads, original files, answer attachments and bank images passed.');

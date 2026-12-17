@@ -4,6 +4,7 @@
  const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
  const magic=encoder.encode('CLSYNC1\0');
  const practiceMagic=encoder.encode('CLSYNC2\0');
+ const bankMagic=encoder.encode('CLSYNC3\0');
  const maxBytes=80*1024*1024;
  const maxHeader=12*1024*1024;
  const subjects=new Set(['physics','mathematics','furthermathematics','chemistry','biology','economics']);
@@ -78,17 +79,37 @@
   }
   return {metadata,pdfBytes:snapshot.blob.size,attachments};
  }
- async function pack(snapshots,owner,key,practice=null){
-  if((!snapshots.length&&!practice)||snapshots.length>300)throw Error('没有可同步的资料，或同步包超过 300 份 PDF。');
-  const total=snapshots.reduce((sum,item)=>sum+item.blob.size+item.answers.reduce((n,a)=>n+a.blob.size,0),0);
+ const bankTypes=new Set(['image/png','image/jpeg','image/webp']);
+ function bankInfo(row,seen){
+  if(!row||typeof row.id!=='string'||!/^[a-z0-9_.:-]{1,200}$/i.test(row.id)||seen.has(row.id)||
+   !shortText(row.text,12000)||!Number.isSafeInteger(row.updated)||row.updated<0||
+   !/^[a-f0-9]{64}$/.test(row.version)||!Array.isArray(row.files)||!row.files.length||row.files.length>300)
+   throw Error('本地题库条目无效。');
+  seen.add(row.id);
+  return {id:row.id,text:row.text,updated:row.updated,version:row.version};
+ }
+ const stamp=object=>digest(encoder.encode(JSON.stringify(object)));
+ async function pack(snapshots,owner,key,practice=null,bank=[]){
+  if((!snapshots.length&&!practice&&!bank.length)||snapshots.length>300||bank.length>10000)throw Error('没有可同步的资料，或同步包超过 300 份 PDF。');
+  const total=bank.reduce((sum,r)=>sum+r.files.reduce((n,f)=>n+f.size,0),0)+snapshots.reduce((sum,item)=>sum+item.blob.size+item.answers.reduce((n,a)=>n+a.blob.size,0),0);
   if(total>maxBytes)throw Error('单个同步包最多 80 MB。可分批导出 PDF。');
   const items=[];
   for(const snapshot of snapshots)items.push(await describe(snapshot,owner));
-  const version=practice?practiceMagic:magic;
-  const header=encoder.encode(JSON.stringify(practice?{owner,items,practice}:items));
+  const records=[],seen=new Set(),pictures=[];
+  for(const row of bank){
+   const info=bankInfo(row,seen),files=[];
+   for(const file of row.files){
+    if(!bankTypes.has(file.type)||!integer(file.size,1,maxBytes))throw Error('题库图片格式或大小无效。');
+    files.push({type:file.type,bytes:file.size,sha256:await digest(await file.arrayBuffer())});
+    pictures.push(file);
+   }
+   records.push({...info,files});
+  }
+  const version=bank.length?bankMagic:practice?practiceMagic:magic;
+  const header=encoder.encode(JSON.stringify(bank.length?{owner,items,practice,bank:records}:practice?{owner,items,practice}:items));
   if(header.length>maxHeader||header.length+total+40>maxBytes)throw Error('同步包超过 80 MB。可分批导出 PDF。');
   const length=new Uint8Array(4);new DataView(length.buffer).setUint32(0,header.length);
-  const payload=new Blob([length,header,...snapshots.flatMap(item=>[item.blob,...item.answers.map(answer=>answer.blob)])]);
+  const payload=new Blob([length,header,...snapshots.flatMap(item=>[item.blob,...item.answers.map(answer=>answer.blob)]),...pictures]);
   const iv=root.crypto.getRandomValues(new Uint8Array(12));
   const ciphertext=await root.crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:version},key,await payload.arrayBuffer());
   return new Blob([version,iv,ciphertext],{type:'application/octet-stream'});
@@ -96,7 +117,7 @@
  async function unpackBundle(blob,owner,key){
   if(blob.size>maxBytes||blob.size<magic.length+12+20)throw Error('文件太小或超过 80 MB，请选择有效同步包。');
   const input=new Uint8Array(await blob.arrayBuffer());
-  const version=[magic,practiceMagic].find(candidate=>candidate.every((value,i)=>input[i]===value));
+  const version=[magic,practiceMagic,bankMagic].find(candidate=>candidate.every((value,i)=>input[i]===value));
   if(!version)throw Error('请选择 Chapter Lab 的 .clsync 同步包。');
   let bytes;
   try{
@@ -105,10 +126,12 @@
   const headerLength=new DataView(bytes).getUint32(0);
   if(!integer(headerLength,1,maxHeader)||headerLength+4>bytes.byteLength)throw Error('同步包目录无效。');
   const header=JSON.parse(decoder.decode(new Uint8Array(bytes,4,headerLength)));
-  const hasPractice=version===practiceMagic;
+  const hasBank=version===bankMagic;
+  if(hasBank&&(header?.owner!==owner||!Array.isArray(header.bank)||!header.bank.length||header.bank.length>10000))throw Error('题库不属于当前账号或目录无效。');
+  const hasPractice=version===practiceMagic||(hasBank&&header.practice!==null);
   if(hasPractice&&(header?.owner!==owner||!header.practice||typeof header.practice!=='object'||Array.isArray(header.practice)))throw Error('同步包里的练习记录无效或不属于这个学员。');
-  const items=hasPractice?header.items:header;
-  if(!Array.isArray(items)||(!items.length&&!hasPractice)||items.length>300)throw Error('同步包目录没有有效资料。');
+  const items=hasPractice||hasBank?header.items:header;
+  if(!Array.isArray(items)||(!items.length&&!hasPractice&&!hasBank)||items.length>300)throw Error('同步包目录没有有效资料。');
   const result=[],recordIds=new Set();let offset=4+headerLength;
   function take(size,max,type){
    if(!integer(size,1,max)||offset+size>bytes.byteLength)throw Error('同步包文件大小无效。');
@@ -133,8 +156,19 @@
    }
    result.push({metadata:{...metadata,owner,size:pdfBytes},blob:pdf.blob,answers});
   }
+  const bank=[],seenRows=new Set();
+  if(hasBank)for(const row of header.bank){
+   const info=bankInfo(row,seenRows),files=[];
+   for(const file of row.files){
+    if(!bankTypes.has(file?.type))throw Error('题库图片格式无效。');
+    const image=take(file.bytes,maxBytes,file.type);
+    if(await digest(image.content)!==file.sha256)throw Error('题库图片校验失败。');
+    files.push(image.blob);
+   }
+   bank.push({...info,files});
+  }
   if(offset!==bytes.byteLength)throw Error('同步包中有额外的文件数据。');
-  return {snapshots:result,practice:hasPractice?header.practice:null};
+  return {snapshots:result,practice:hasPractice?header.practice:null,bank};
  }
  async function unpack(blob,owner,key){return (await unpackBundle(blob,owner,key)).snapshots;}
  async function identity(snapshot,owner){
@@ -167,9 +201,13 @@
    if(await store.restore(owner,item)){result.added++;continue;}
    const local=await store.snapshot(owner,id);
    const localContent=local&&await identity(local,owner);
-   if(localContent===remote||baseline[id]===remote){result.same++;continue;}
+   if(localContent===remote||baseline[id]===remote){
+    if(localContent!==remote)result.needsUpload=true;
+    result.same++;continue;
+   }
    if(local&&localContent===baseline[id]&&await store.restore(owner,item,{revision:local.metadata.syncRevision,allowed:()=>canReplace(id)}))result.updated++;
    else {
+    result.needsUpload=true;
     const alternate=`${owner}:${item.metadata.fingerprint}:sync-${remote}`;
     const copy={...item,metadata:{...item.metadata,id:alternate}};
     if(await store.restore(owner,copy)){result.added++;result.conflicts++;}
@@ -178,6 +216,6 @@
   }
   return result;
  }
- const api={newCode,validCode,keys,sealCode,openCode,pack,unpack,unpackBundle,merge,mergeCloud,signatures,maxBytes};
+ const api={stamp,newCode,validCode,keys,sealCode,openCode,pack,unpack,unpackBundle,merge,mergeCloud,signatures,maxBytes};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ChapterLabFileSyncCore=api;
 })(globalThis);

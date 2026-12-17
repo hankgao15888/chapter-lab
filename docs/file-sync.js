@@ -1,11 +1,27 @@
 (function(root){
  'use strict';
  let activeUnlock;
- function create({store,owner,download,onRestored,canReplace,practiceSync}){
+ function create({store,owner,download,onRestored,canReplace,practiceSync,onBank=()=>{}}){
   const $=id=>root.document.getElementById(id),core=root.ChapterLabFileSyncCore;
   const dialog=$('fileSyncDialog'),status=$('fileSyncStatus'),keyInput=$('fileSyncCode');
   const select=$('fileSyncDocument'),importInput=$('fileSyncImport');
   const practiceOnly='practice-only';
+  const bankRows=async()=>store.bank?store.bank(account):[];
+  async function applyBank(rows){
+   if(!rows.length)return {changed:false,needsUpload:(await bankRows()).length>0};
+   if(!store.mergeBank)throw Error('当前浏览器无法保存题库图片。');
+   const result=await store.mergeBank(account,rows);
+   if(result.changed)await onBank(await bankRows());
+   return result;
+  }
+  // The ETag alone is not proof that this browser still has the original files.
+  async function inventory(){
+   const files=await store.list(account),bank=await bankRows();
+   const versions=files.map(f=>[f.id,f.syncRevision||'']).sort();
+   const pictures=bank.map(row=>[row.id,row.version]).sort();
+   return {files,bank,stamp:await core.stamp([versions,pictures,practiceSnapshot()])};
+  }
+  let bankCount=0;
   const upload=$('fileSyncPush'),pull=$('fileSyncPull'),skip=$('fileSyncSkip');
   const folderAPI=root.ChapterLabSyncFolder;
   const hasFolderPicker=typeof root.showDirectoryPicker==='function'&&Boolean(folderAPI);
@@ -28,17 +44,18 @@
   }
   function updateControls(){
    for(const id of controls)$(id).disabled=busy;
-   $('fileSyncExport').disabled=busy||!cryptoKeys||select.options.length<2;
+   $('fileSyncNow').disabled=busy||linking;
+   $('fileSyncExport').disabled=busy||!cryptoKeys||!bankCount&&select.options.length<2;
    importInput.disabled=busy||!cryptoKeys;
    select.disabled=busy;
    keyInput.disabled=busy;
-   upload.disabled=busy||!endpoint||!cryptoKeys||(select.options.length<2&&!practiceSnapshot());
+   upload.disabled=busy||!endpoint||!cryptoKeys||(!bankCount&&select.options.length<2&&!practiceSnapshot());
    pull.disabled=busy||!endpoint||!cryptoKeys;
    skip.hidden=!skipDownload;
    $('fileSyncVault').textContent=cryptoKeys?.vault||'请先设置同步密钥。';
    $('fileSyncCopyVault').disabled=busy||!cryptoKeys;
    $('fileSyncFolderPick').disabled=busy||!hasFolderPicker;
-   $('fileSyncFolderSave').disabled=busy||!directory||!cryptoKeys||select.options.length<2;
+   $('fileSyncFolderSave').disabled=busy||!directory||!cryptoKeys||!bankCount&&select.options.length<2;
    $('fileSyncFolderRefresh').disabled=busy||!directory||!cryptoKeys;
    $('fileSyncFolderRestore').disabled=busy||!directory||!cryptoKeys;
    folderSelect.disabled=busy||!folderFiles.length;
@@ -57,10 +74,12 @@
   }
   async function listFiles(){
    const selected=select.value;
+   bankCount=(await bankRows()).length;
+   $('fileSyncBankCount').textContent=bankCount?'已保存 '+bankCount+' 道本地题库原图，可在章节题库查看。':'';
    const files=await store.list(account);
    select.replaceChildren();
    const practice=practiceSnapshot();
-   const all=root.document.createElement('option');all.textContent=`全部 ${files.length} 份 PDF`+(practice?'和练习记录':'');all.value='';select.append(all);
+   const all=root.document.createElement('option');all.textContent=`全部 ${files.length} 份 PDF`+(bankCount?'、'+bankCount+' 道题库原图':'')+(practice?'和练习记录':'');all.value='';select.append(all);
    if(practice){
     const item=root.document.createElement('option');item.value=practiceOnly;
     item.textContent='仅错题本、练习记录和已保存的练习卷';select.append(item);
@@ -84,18 +103,19 @@
   async function makePack(selection){
    const onlyPractice=selection===practiceOnly;
    const practice=!selection||onlyPractice?practiceSnapshot():null;
-   return core.pack(onlyPractice?[]:await snapshotsFor(selection),account,cryptoKeys.key,practice);
+   return core.pack(onlyPractice?[]:await snapshotsFor(selection),account,cryptoKeys.key,practice,selection?[]:await bankRows());
   }
   async function restorePack(blob){
-   const {snapshots,practice}=await core.unpackBundle(blob,account,cryptoKeys.key);
+   const {snapshots,practice,bank}=await core.unpackBundle(blob,account,cryptoKeys.key);
    const restorePractice=Boolean(practice&&practiceSync);
    let result;
    try{
     result=await core.merge(store,account,snapshots);
+    await applyBank(bank);
     if(restorePractice)practiceSync.receive(practice);
    }
    catch(error){await reloadViews().catch(()=>{});throw error;}
-   if(result.added||restorePractice)changed({defer:true});
+   if(result.added||restorePractice||bank.length)changed({defer:true});
    return `已导入 ${result.added} 份 PDF，跳过 ${result.same} 份相同文件。${result.conflicts?`其中 ${result.conflicts} 份不同版本另存为副本。`:''}${restorePractice?'错题本、练习记录和已保存的练习卷也已合并。':''}`;
   }
   async function reloadViews(){await listFiles();await onRestored();}
@@ -112,6 +132,7 @@
   function initialize(){
    if(!initializing)initializing=(async()=>{
     account=await owner();
+    await onBank(await bankRows());
     setFolderFiles([]);
     try{settings=JSON.parse(root.localStorage.getItem('chapterlab-file-sync-v1:'+account)||'{}')||{};}catch{}
     keyInput.value=core.validCode(settings.code||'')?settings.code:'';
@@ -344,13 +365,16 @@
    });
   }
   async function sendChunk(packet){
+   const addresses=[...new Set([route,...(settings.loginLinked?relayRoutes():[]),endpoint].filter(Boolean))];
    const payload=JSON.stringify({token:cryptoKeys.token,...packet});
    for(let attempt=0;attempt<3;attempt++){
     try{
-     const response=await cloudTransfer(signal=>root.fetch(new URL('/v1/files/chunk',route||endpoint),{
+     const address=addresses[attempt%addresses.length];
+     const response=await cloudTransfer(signal=>root.fetch(new URL('/v1/files/chunk',address),{
       method:'POST',headers:plain,body:payload,cache:'no-store',credentials:'omit',redirect:'error',signal
      }),25000,{connectError:'上传这段资料超时。已上传的部分可以继续重试。'});
      if(!response.ok)throw cloudError(response);
+     route=address;
      return response;
     }catch(error){
      if(attempt===2||!error.tryAnotherRoute)throw error;
@@ -367,12 +391,12 @@
   async function uploadCloud(){
    const expected=settings.etag||null;
    if(pendingUpload?.expected!==expected||pendingUpload?.vault!==cryptoKeys.vault){
-    const epoch=edits,snapshots=await snapshotsFor('');
+    const epoch=edits,{stamp,bank}=await inventory(),snapshots=await snapshotsFor('');
     const practice=practiceSnapshot();
-    if(!snapshots.length&&!practice)throw Error('这台设备没有可备份的 PDF 或练习记录。');
+    if(!snapshots.length&&!practice&&!bank.length)throw Error('这台设备没有可备份的 PDF 或练习记录。');
     const baseline=await core.signatures(snapshots,account);
-    const body=await core.pack(snapshots,account,cryptoKeys.key,practice);
-    pendingUpload={epoch,baseline,body,expected,id:core.newCode().slice(0,32),vault:cryptoKeys.vault,index:0};
+    const body=await core.pack(snapshots,account,cryptoKeys.key,practice,bank);
+    pendingUpload={epoch,stamp,baseline,body,expected,id:core.newCode().slice(0,32),vault:cryptoKeys.vault,index:0};
    }
    const job=pendingUpload,chunkSize=512*1024,count=Math.ceil(job.body.size/chunkSize);
    let etag;
@@ -386,7 +410,7 @@
     job.index++;
    }
    if(!etag)throw Error('文件已上传，但未读取到云端版本。下次请先下载再上传。');
-   writeSettings({...settings,etag,baseline:job.baseline,practiceEtag:etag,pending:job.epoch!==edits});
+   writeSettings({...settings,etag,stamp:job.stamp,baseline:job.baseline,practiceEtag:etag,pending:job.epoch!==edits});
    savedEdits=job.epoch;pendingUpload=null;
    if(settings.pending)autoRequested=true;
    return true;
@@ -410,6 +434,13 @@
    return {empty,etag,blob};
   }
   async function readCloud(force=false){
+   let reconcile=false;
+   if(!force&&settings.etag){
+    const local=await inventory();
+    const incomplete=Object.keys(settings.baseline||{}).some(id=>!local.files.some(file=>file.id===id));
+    reconcile=incomplete||(!settings.pending&&local.stamp!==settings.stamp);
+   }
+
    const linked=settings.loginLinked?relayRoutes():[];
    const routes=[...new Set([...linked,endpoint].filter(Boolean))];
    let download;
@@ -417,7 +448,7 @@
     route=address;
     const another=index+1<routes.length;
     try{
-     download=await downloadCloud(force,another?8000:force?45000:12000);
+     download=await downloadCloud(force||reconcile,another?8000:force?45000:12000);
      break;
     }catch(error){
      if(!another||!error.tryAnotherRoute)throw error;
@@ -431,24 +462,29 @@
    }
    if(!blob)return {summary:'云端资料已是最新。'};
    status.textContent='正在解密并恢复资料…';activity(status.textContent);
-   const {snapshots,practice}=await core.unpackBundle(blob,account,cryptoKeys.key);
+   const {snapshots,practice,bank}=await core.unpackBundle(blob,account,cryptoKeys.key);
    let result;
    try{result=await core.mergeCloud(store,account,snapshots,settings.baseline,canReplace);}
    catch(error){await reloadViews().catch(()=>{});throw error;}
-   const needsUpload=practiceSync?.receive(practice)??false;
-   writeSettings({...settings,etag,baseline:result.baseline,practiceEtag:etag,pending:settings.pending||needsUpload});
+   const bankResult=await applyBank(bank);
+   const practicePending=practiceSync?.receive(practice)??false;
+   const after=await inventory();
+   const extra=after.files.some(file=>!result.baseline[file.id]);
+   const pending=Boolean(settings.pending||result.needsUpload||extra||bankResult.needsUpload||practicePending);
+   writeSettings({...settings,etag,stamp:after.stamp,baseline:result.baseline,practiceEtag:etag,pending});
    if(result.added||result.updated)await reloadViews();
-   else if(practice)await listFiles();
-   const summary=`云端同步完成：新增 ${result.added} 份，更新 ${result.updated} 份 PDF。${practice?'错题和练习记录也已合并。':''}${result.conflicts?`已保留 ${result.conflicts} 份不同版本。`:''}`;
+   else if(practice||bankResult.changed)await listFiles();
+   const summary=`云端同步完成：新增 ${result.added} 份，更新 ${result.updated} 份 PDF。${bank.length?'已合并 '+bank.length+' 道题库原图。':''}${practice?'错题和练习记录也已合并。':''}${result.conflicts?`已保留 ${result.conflicts} 份不同版本。`:''}`;
    return {summary};
   }
-  async function syncAutomatically(){
+  async function syncAutomatically(force=false){
    if(linking)return;
    if(busy){autoRequested=true;return;}
    lastCheck=Date.now();
    return task('正在检查云端资料…',async()=>{
     try{
      await initialize();
+     if(linking)return;
      if(loginCode){
       const code=loginCode;
       loginCode=null;
@@ -458,6 +494,7 @@
       cryptoKeys=derived;keyInput.value=code;
      }
      await loadEndpoint();
+     if(linking)return;
      if(!endpointChecked){activity('暂时连不上云端，资料仍在本机。');status.textContent='恢复联网后会重试。';return;}
      if(!endpoint){activity('');status.textContent='可使用坚果云或同步包迁移资料。';return;}
      if(!cryptoKeys){
@@ -465,8 +502,8 @@
       activity(status.textContent);return;
      }
      status.textContent='正在连接云端检查资料…';activity(status.textContent);
-     const remote=await readCloud();
-     if((settings.pending||edits>savedEdits||remote.empty)&&(practiceSnapshot()||(await store.list(account)).length)){
+     const remote=await readCloud(force);
+     if((settings.pending||edits>savedEdits||remote.empty)&&(practiceSnapshot()||(await store.list(account)).length||(await bankRows()).length)){
       activity('正在加密备份到云端…');
       await uploadCloud();
       status.textContent='云端备份完成，可在另一台设备查看。';
@@ -484,7 +521,7 @@
   }
   function changed({defer=false}={}){
    edits++;
-   if(!cryptoKeys||(endpointChecked&&!endpoint))return;
+   if(!cryptoKeys||(endpointChecked&&!endpoint)){if(initializing)void listFiles().then(updateControls).catch(()=>{});return;}
    try{if(!settings.pending)writeSettings({...settings,pending:true});}
    catch{settings={...settings,pending:true};}
    retries=0;
@@ -504,12 +541,21 @@
   function start(){
    if(started)return;started=true;
    root.addEventListener('online',()=>{retries=0;queueAuto(300);});
+   root.addEventListener('pageshow',event=>{if(event.persisted)queueAuto(300);});
+   root.addEventListener('focus',()=>check());
+   root.setInterval?.(()=>{if(!root.document.hidden&&cryptoKeys&&settings.loginLinked&&!busy)check();},60000);
    root.document.addEventListener('visibilitychange',()=>{
     if(!root.document.hidden&&(settings.pending||Date.now()-lastCheck>30000))queueAuto(300);
    });
    queueAuto(0);
   }
-  return {start,changed};
+  function check(){if(!busy&&!linking&&Date.now()-lastCheck>10000)queueAuto(250);}
+  $('fileSyncNow').onclick=()=>{
+   if(linking||busy)return;
+   root.clearTimeout(timer);retries=0;
+   return syncAutomatically(true);
+  };
+  return {start,changed,check};
  }
  root.ChapterLabFileSync={create,unlock:password=>activeUnlock?.(password)};
 })(globalThis);

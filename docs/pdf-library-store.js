@@ -3,6 +3,15 @@
  function create(indexedDB){
   if(arguments.length===0){try{indexedDB=root.indexedDB;}catch{indexedDB=null;}}
   let opening;
+  // Some WebKit stores abort a transaction containing a Blob. Prepare bytes
+  // before opening the transaction (awaiting an arrayBuffer inside can close it).
+  const binaryMode=(root.navigator?.maxTouchPoints||0)>0||
+   (/AppleWebKit/i.test(root.navigator?.userAgent||'')&&!/Chrome\//.test(root.navigator?.userAgent||''));
+  const encodeFile=async file=>binaryMode&&file?.arrayBuffer?
+   {format:'cl-bytes-1',type:file.type,bytes:await file.arrayBuffer()}:file;
+  const decodeFile=file=>file?.format==='cl-bytes-1'?new Blob([file.bytes],{type:file.type}):file;
+  const encodeAnswer=async a=>a?{...a,blob:await encodeFile(a.blob)}:a;
+  const decodeAnswer=a=>a?{...a,blob:decodeFile(a.blob)}:a;
   const withRevision=meta=>({...meta,syncRevision:root.crypto.randomUUID()});
   function open(){
    if(!indexedDB)return Promise.reject(new Error('浏览器不支持本地 PDF 存储。请使用常规浏览器并允许站点存储。'));
@@ -32,10 +41,11 @@
   async function get(owner,id){
    return transaction(['documents','files'],'readonly',tx=>{
     const meta=tx.objectStore('documents').get(id),file=tx.objectStore('files').get(id);
-    return ()=>meta.result?.owner===owner?{...meta.result,blob:file.result?.blob}:null;
+    return ()=>meta.result?.owner===owner?{...meta.result,blob:decodeFile(file.result?.blob)}:null;
    });
   }
   async function save(meta,blob){
+   blob=await encodeFile(blob);
    return transaction(['documents','files'],'readwrite',tx=>{tx.objectStore('documents').put(withRevision(meta));tx.objectStore('files').put({id:meta.id,blob});});
   }
   // Attachments share the existing binary store; document lists never load their bytes.
@@ -50,10 +60,11 @@
       answer=tx.objectStore('files').get(answerKey(documentId,questionId));
      }
     };
-    return ()=>answer?.result?.attachment??null;
+    return ()=>decodeAnswer(answer?.result?.attachment)??null;
    });
   }
   async function setAnswer(owner,documentId,questionId,attachment){
+   attachment=await encodeAnswer(attachment);
    return transaction(['documents','files'],'readwrite',tx=>{
     const document=tx.objectStore('documents').get(documentId);
     document.onsuccess=()=>{
@@ -64,6 +75,36 @@
      else files.delete(id);
      tx.objectStore('documents').put(withRevision(meta));
     };
+   });
+  }
+  // Matched local question pictures belong to a student, never to the whole browser.
+  const bankKey=owner=>'local-bank:v1:'+owner;
+  function bank(owner){
+   return transaction(['files'],'readonly',tx=>{
+    const req=tx.objectStore('files').get(bankKey(owner));return ()=>(req.result?.rows||[]).map(row=>({...row,files:row.files.map(decodeFile)}));
+   });
+  }
+  async function mergeBank(owner,incoming){
+   if(binaryMode){
+    const encoded=[];
+    for(const row of incoming)encoded.push({...row,files:await Promise.all(row.files.map(encodeFile))});
+    incoming=encoded;
+   }
+   return transaction(['files'],'readwrite',tx=>{
+    const files=tx.objectStore('files'),id=bankKey(owner),req=files.get(id);
+    let changed=false,needsUpload=false;
+    req.onsuccess=()=>{
+     const rows=new Map((req.result?.rows||[]).map(row=>[row.id,row]));
+     for(const row of incoming){
+      const before=rows.get(row.id);
+      if(!before||row.updated>before.updated||row.updated===before.updated&&row.version>before.version){
+       rows.set(row.id,row);changed=true;
+      }else if(before.version!==row.version)needsUpload=true;
+     }
+     if(changed)files.put({id,rows:[...rows.values()]});
+     if(rows.size>incoming.length)needsUpload=true;
+    };
+    return ()=>({changed,needsUpload});
    });
   }
   const syncDirectoryKey=owner=>'file-sync-directory:v1:'+owner;
@@ -90,12 +131,14 @@
      answers=meta.questions.map(question=>[question.id,files.get(answerKey(documentId,question.id))]);
     };
     return ()=>file?.result?.blob?{
-     metadata:document.result,blob:file.result.blob,
-     answers:answers.flatMap(([questionId,request])=>request.result?.attachment?[{questionId,...request.result.attachment}]:[])
+     metadata:document.result,blob:decodeFile(file.result.blob),
+     answers:answers.flatMap(([questionId,request])=>request.result?.attachment?[{questionId,...decodeAnswer(request.result.attachment)}]:[])
     }:null;
    });
   }
   async function restore(owner,{metadata,blob,answers},replace){
+   blob=await encodeFile(blob);
+   answers=await Promise.all(answers.map(encodeAnswer));
    return transaction(['documents','files'],'readwrite',tx=>{
     const documents=tx.objectStore('documents'),files=tx.objectStore('files');
     const existing=documents.get(metadata.id);let added=false;
@@ -141,7 +184,7 @@
     };
    });
   }
-  return {list,get,save,update,remove,getAnswer,setAnswer,snapshot,restore,getSyncDirectory,setSyncDirectory};
+  return {list,get,save,update,remove,bank,mergeBank,getAnswer,setAnswer,snapshot,restore,getSyncDirectory,setSyncDirectory};
  }
  const api={create};if(typeof module==='object'&&module.exports)module.exports=api;else root.ChapterLabPDFStore=api;
 })(globalThis);

@@ -130,7 +130,8 @@ for(const match of fs.readFileSync(new URL('../docs/file-sync.js',import.meta.ur
 console.log('File sync: complete encrypted round trips, changed snapshots, wrong students/keys, tamper detection, private storage authentication and conditional updates passed.');
 
 // Two independent browser profiles: export on device one and recover using device two.
-function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost,dropChunkResponse}={}){
+function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost,dropChunkResponse,initialBank=[]}={}){
+ const pictures=new Map(initialBank.map(row=>[row.id,row]));
  const data=new Map(initial.map(item=>[item.metadata.id,structuredClone(item)]));
  const storage=new Map(),controls=new Map(),downloads=[],relayAttempts=[],chunkAttempts=[];
  const timers=new Map(),events=new Map();let sequence=0,rendered=0,offline=false,slowGet,slowGetStarted;
@@ -171,13 +172,19 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
  vm.runInContext(fs.readFileSync(new URL('../docs/file-sync.js',import.meta.url),'utf8'),context);
  const sync=context.ChapterLabFileSync.create({owner:async()=>owner,practiceSync,store:{
   async list(){return [...data.values()].map(item=>item.metadata);},
+  async bank(){return [...pictures.values()];},
+  async mergeBank(_owner,rows){
+   let changed=false;
+   for(const row of rows)if(!pictures.has(row.id)){pictures.set(row.id,row);changed=true;}
+   return {changed,needsUpload:pictures.size>rows.length};
+  },
   async snapshot(owner,id){return data.get(id);},
   async setSyncDirectory(owner,handle){remembered=handle;},
   async getSyncDirectory(){return remembered;},
   async restore(owner,item,replace){const original=data.get(item.metadata.id);if(original&&(!replace||original.metadata.syncRevision!==replace.revision||!replace.allowed()))return false;data.set(item.metadata.id,structuredClone(item));return true;}
  },download:(blob,name)=>downloads.push({blob,name}),onRestored(){rendered++;}});
  const fire=([id,{fn}])=>{timers.delete(id);return fn();};
- return {control,downloads,data,sync,unlock:context.ChapterLabFileSync.unlock,rendered:()=>rendered,storage,relayAttempts,chunkAttempts,setOffline(value){offline=value;},setSlowGet(value){
+ return {control,downloads,data,pictures,sync,unlock:context.ChapterLabFileSync.unlock,rendered:()=>rendered,storage,relayAttempts,chunkAttempts,setOffline(value){offline=value;},setSlowGet(value){
   slowGet=value;return value?new Promise(resolve=>{slowGetStarted=resolve;}):undefined;
  },event(name){events.get(name)?.();},fireTimer(ms){
   const pending=[...timers].find(([,timer])=>timer.ms===ms);
@@ -445,3 +452,35 @@ const receivingDevice=device([],null,{cloud:true,syncCode:code});
 receivingDevice.sync.start();await receivingDevice.flush();
 assert.deepEqual(await receivingDevice.data.get(id).answers[0].blob.arrayBuffer(),await bigAnswer.arrayBuffer());
 console.log('Chunked tablet backup: an interrupted response retries only its segment and preserves the previous backup until commit.');
+
+vaults.clear();
+const photo={id:'oxford-aqa-international-furthermathematics-2025-06-FP2-Q14',text:'Private picture',updated:123,version:core.newCode(),files:[png,png]};
+const onlyBank=await core.pack([],owner,keys.key,null,[photo]);
+assert(!(await onlyBank.text()).includes(photo.text));
+const unpackedBank=await core.unpackBundle(onlyBank,owner,keys.key);
+assert.equal(unpackedBank.bank[0].files.length,2);
+await assert.rejects(core.unpackBundle(onlyBank,other,keys.key),/当前账号/);
+await assert.rejects(core.pack([],owner,keys.key,null,[{...photo,files:[new Blob(['x'],{type:'text/html'})]}]),/格式/);
+const firstBrowser=device([record],null,{cloud:true,loginSync,initialBank:[photo],practiceSync:offlinePractice});
+await firstBrowser.unlock(password);await firstBrowser.flush();
+const another=structuredClone(record);
+another.blob=new Blob(['%PDF-1.7 only on phone']);
+another.metadata.fingerprint=Buffer.from(await crypto.subtle.digest('SHA-256',await another.blob.arrayBuffer())).toString('hex');
+another.metadata.id=owner+':'+another.metadata.fingerprint;
+another.metadata.size=another.blob.size;
+const phonePractice=practiceFor();
+const secondBrowser=device([another],null,{cloud:true,loginSync,practiceSync:phonePractice});
+await secondBrowser.unlock(password);await secondBrowser.flush();
+assert.equal(secondBrowser.data.size,2);
+assert.deepEqual(phonePractice.state,legacy);
+assert.deepEqual(await secondBrowser.pictures.get(photo.id).files[1].arrayBuffer(),await png.arrayBuffer());
+await firstBrowser.control('fileSyncNow').onclick();await firstBrowser.flush();
+assert.equal(firstBrowser.data.size,2,'Existing local PDFs on a different browser upload without editing');
+const cached=JSON.parse([...secondBrowser.storage.values()][0]);
+const cleared=device([],null,{cloud:true,syncCode:code,savedSettings:cached,loginSync,practiceSync:practiceFor()});
+cleared.sync.start();await cleared.flush();
+assert.equal(cleared.data.size,2,'The local version tag must not suppress recovery of missing files');
+assert.equal(cleared.pictures.size,1);
+assert.deepEqual(cleared.data.get(id).metadata.questions,record.metadata.questions);
+assert.deepEqual(await cleared.data.get(id).answers[0].blob.arrayBuffer(),await png.arrayBuffer());
+console.log('Cross-browser account: original images, PDFs on both devices, saved questions, answers and stale-browser recovery passed.');

@@ -12,9 +12,36 @@ const CH=new Map(DB.chapters.map(c=>[c.id,c])), QM=new Map(DB.questions.map(q=>[
 const catalog=ChapterLabCatalogLoader.createCatalog(DB),subjectErrors=new Map();
 const answers=ChapterLabAnswers.create({getQuestion:id=>QM.get(id),onChange:()=>{if($('#previewDialog').open)updatePreviewStatus();}});
 const originalParts=q=>q.parts.filter(part=>part.role!=='source');
+const localBank=new Map();
+function applyLocalImage(q){
+ const row=localBank.get(q.id);
+ if(!row)return;
+ if(!row.urls)row.urls=row.files.map(file=>URL.createObjectURL(file));
+ q.images=row.urls;q.text=row.text;
+}
+function showLocalBank(rows){
+ const changed=[];
+ for(const row of rows){
+  const prior=localBank.get(row.id);
+  if(prior?.version===row.version)continue;
+  localBank.set(row.id,row);
+  const q=QM.get(row.id);
+  if(q){applyLocalImage(q);changed.push(q);}
+ }
+ const message=$('#fileSyncBankCount');
+ if(message)message.textContent=rows.length?'已保存 '+rows.length+' 道本地题库原图，可在章节题库查看。':'';
+ if(changed.length){
+  for(const el of $$('[data-question-visual]')){
+   const q=QM.get(el.dataset.questionVisual);
+   if(q&&localBank.get(q.id)?.urls===q.images)el.innerHTML=questionVisual(q,el.dataset.omitContext==='1');
+  }
+  if(state.view==='bank')renderBank();
+  if(state.view==='notebook')renderNotebook();
+ }
+}
 async function loadSubjects(subjects){
  const groups=await catalog.loadMany(subjects);
- for(const rows of groups)for(const q of rows)QM.set(q.id,q);
+ for(const rows of groups)for(const q of rows){QM.set(q.id,q);applyLocalImage(q);}
 }
 async function activateSubject(subject){
  subjectErrors.delete(subject);renderChapters();refreshYears();renderBank();
@@ -46,7 +73,7 @@ let saved=practiceStore.initial();
 let state={subject:'physics',view:'bank',notebookSubject:null,notebookStatus:'wrong',chapters:new Set(),basket:[],page:1,wrongPage:1,unmapped:false,title:'',minutes:90};
 let previewQuestions=[];
 const drafts={};
-const pdfLibrary=ChapterLabPDFLibrary.create({chapters:DB.chapters,getOwner:()=>ChapterLabAuth.currentStudent(),getSubject:()=>state.subject,toast,onImported:()=>switchView('history'),onChange:()=>{syncPractice();if(state.view==='notebook')renderNotebook();},practiceSync:{
+const pdfLibrary=ChapterLabPDFLibrary.create({chapters:DB.chapters,onBank:showLocalBank,getOwner:()=>ChapterLabAuth.currentStudent(),getSubject:()=>state.subject,toast,onImported:()=>switchView('history'),onChange:()=>{syncPractice();if(state.view==='notebook')renderNotebook();},practiceSync:{
  snapshot:practiceStore.snapshot,
  receive(remote){const {saved:next,needsUpload}=practiceStore.receive(remote);if(next){saved=next;refreshPracticeViews();}return needsUpload;}
 }});
@@ -315,7 +342,7 @@ $('#notebookPractice').onclick=()=>{
  $('#avoidDone').checked=false;$('#paperTitle').value=SUBJECT[state.subject]+' · 错题再练';
  renderChapters();renderBank();switchView('bank');smartInfo();$('#smartDialog').showModal();
 };
-function switchView(view){if(view==='notebook')state.notebookSubject=null;state.view=view;document.body.dataset.view=view;$$('.view').forEach(x=>x.classList.add('hidden'));$('#'+view+'View').classList.remove('hidden');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#basket').classList.toggle('study-hidden',view==='study'||view==='definitions');if(view==='papers')renderPapers();if(view==='history')renderHistory();if(view==='notebook')renderNotebook();if(view==='definitions')loadPhysicsDefinitions();}
+function switchView(view){if(view==='history'||view==='notebook')pdfLibrary.checkSync?.();if(view==='notebook')state.notebookSubject=null;state.view=view;document.body.dataset.view=view;$$('.view').forEach(x=>x.classList.add('hidden'));$('#'+view+'View').classList.remove('hidden');$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#basket').classList.toggle('study-hidden',view==='study'||view==='definitions');if(view==='papers')renderPapers();if(view==='history')renderHistory();if(view==='notebook')renderNotebook();if(view==='definitions')loadPhysicsDefinitions();}
 function ph03Button(record){
  if(record.board!=='oxford-aqa-international')return '';
  const paper=record.paperId||record.id;
@@ -559,7 +586,6 @@ document.addEventListener('click',event=>{
   ChapterLabQuestions.load(q,{compact:true}).catch(()=>{}).finally(()=>{reload.disabled=false;});
  }
 });
-const localImageUrls=[];
 $('#importBankBtn').onclick=()=>$('#importDialog').showModal();
 $('#localBankInput').onchange=async e=>{
  const button=$('#importBankBtn');button.disabled=true;button.textContent='正在读取题库…';
@@ -589,16 +615,19 @@ $('#localBankInput').onchange=async e=>{
    updates.push({existing,text:typeof item.text==='string'?item.text.slice(0,12000):existing.text,files:item.images.map(path=>imageFiles.get(path))});
   }
   if(!updates.length)throw Error('该文件夹内没有与当前索引匹配的完整题图。');
-  for(const update of updates){
-   update.existing.images=update.files.map(file=>{const url=URL.createObjectURL(file);localImageUrls.push(url);return url;});
-   update.existing.text=update.text;
-  }
-  $('#distributionNote').textContent=`已在本地载入 ${updates.length} 道题的原图。文件不会上传；刷新页面后需重新导入题库文件夹。`;
-  renderBank();if(state.view==='notebook')renderNotebook();updateBasket();toast(`已载入 ${updates.length} 道题的原图。`);
+  const updated=Date.now();
+  await pdfLibrary.saveBank(updates.map(({existing,text,files})=>({
+   id:existing.id,text,updated,version:ChapterLabFileSyncCore.newCode(),
+   files:files.map(file=>file.slice(0,file.size,/\.png$/i.test(file.name)?'image/png':/\.webp$/i.test(file.name)?'image/webp':'image/jpeg'))
+  })));
+  $('#distributionNote').textContent='已保存 '+updates.length+' 道题的原图。可在「我的练习」查看同步状态。';
+  updateBasket();toast('已保存 '+updates.length+' 道题的原图。');
  }catch(error){toast(error.message||'题库导入失败，请检查文件夹。');}
  finally{button.disabled=false;button.textContent='导入本地题库';e.target.value='';}
 };
-window.addEventListener('pagehide',()=>localImageUrls.forEach(url=>URL.revokeObjectURL(url)));
+window.addEventListener('pagehide',event=>{
+ if(!event.persisted)for(const row of localBank.values())row.urls?.forEach(url=>URL.revokeObjectURL(url));
+});
 
 // The assistant uses the same renderer, grades and notebook entries as the rest of Chapter Lab.
 function showAssistantQuestion(question){

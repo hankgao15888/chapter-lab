@@ -1,6 +1,6 @@
 (function(root){
  'use strict';
- function create({chapters,getOwner,getSubject,toast,onImported=()=>{},onChange=()=>{},practiceSync,storage,loadDocument}){
+ function create({chapters,getOwner,getSubject,toast,onImported=()=>{},onChange=()=>{},practiceSync,onBank,storage,loadDocument}){
   const $=selector=>document.querySelector(selector),core=root.ChapterLabPDFCore,baseStore=storage||root.ChapterLabPDFStore.create();
   let fileSync;
   const store={...baseStore};
@@ -31,7 +31,7 @@
   }
   const acquirePDF=loadDocument||loadPDF;
   const questionAnswers=root.ChapterLabPDFQuestionAnswers.create({store,owner,loadPDF:acquirePDF,download});
-  fileSync=root.ChapterLabFileSync.create({store:baseStore,owner,download,onRestored:renderHistory,canReplace:id=>current?.id!==id,practiceSync});
+  fileSync=root.ChapterLabFileSync.create({store:baseStore,owner,download,onRestored:renderHistory,canReplace:id=>current?.id!==id,practiceSync,onBank});
   function metadata(record){const {blob,...meta}=record;return meta;}
   async function refresh(){recordsCache=await store.list(await owner());onChange();}
   function entries(){return core.questionEntries(recordsCache);}
@@ -109,7 +109,7 @@
     const visible=records.filter(record=>!subject||record.subject===subject);
     $('#pdfHistoryCount').textContent=`${records.length} 份已导入 PDF · 当前显示 ${visible.length} 份`;
     const saved=core.questionEntries(visible);
-    $('#pdfSavedQuestionCount').textContent=`${saved.length} 道 · 保存在当前浏览器`;
+    $('#pdfSavedQuestionCount').textContent=`${saved.length} 道 · 含本机及已同步的单题`;
     $('#pdfSavedQuestionList').innerHTML=saved.map(q=>questionCard(q)).join('')||'<p class="pdf-local-note">拆题后点击「保存这道题」，就会出现在这里；可同时选择收录错题。</p>';
     $('#pdfHistoryList').innerHTML=visible.map(record=>{
      const classified=record.questions.filter(q=>q.chapters.length).length;
@@ -707,8 +707,14 @@
   $('#pdfExportClassification').onclick=()=>{if(current)download(new Blob([JSON.stringify({format:'chapterlab-pdf-classification-v1',...metadata(current)},null,2)],{type:'application/json'}),current.title+'-章节分类.json');};
   $('#pdfViewerDialog').addEventListener('close',()=>{questionAnswers.close();return cleanup();});
   root.addEventListener('pagehide',()=>{questionAnswers.close();return cleanup();});
+  async function saveBank(rows){
+   const account=await owner();
+   await baseStore.mergeBank(account,rows);
+   fileSync?.changed();
+   await onBank(await baseStore.bank(account));
+  }
   fileSync?.start();
-  return {renderHistory,importFiles,openRecord,refresh,entries,questionCard,handleAction,setNotebook,renderNotebookEntries,practiceChanged:()=>fileSync?.changed()};
+  return {saveBank,checkSync:()=>fileSync?.check?.(),renderHistory,importFiles,openRecord,refresh,entries,questionCard,handleAction,setNotebook,renderNotebookEntries,practiceChanged:()=>fileSync?.changed()};
  }
  root.ChapterLabPDFLibrary={create};
 })(globalThis);
