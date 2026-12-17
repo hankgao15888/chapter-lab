@@ -130,7 +130,7 @@ for(const match of fs.readFileSync(new URL('../docs/file-sync.js',import.meta.ur
 console.log('File sync: complete encrypted round trips, changed snapshots, wrong students/keys, tamper detection, private storage authentication and conditional updates passed.');
 
 // Two independent browser profiles: export on device one and recover using device two.
-function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost,dropChunkResponse,initialBank=[],refusedHost}={}){
+function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost,dropChunkResponse,initialBank=[],refusedHost,confirm=()=>true}={}){
  const pictures=new Map(initialBank.map(row=>[row.id,row]));
  const data=new Map(initial.map(item=>[item.metadata.id,structuredClone(item)]));
  const storage=new Map(),controls=new Map(),downloads=[],relayAttempts=[],chunkAttempts=[];
@@ -169,7 +169,7 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
    });
    return worker.fetch(new Request(url,{method,headers:{...headers,Origin:origin,...(body?{'Content-Length':String(body.size)}:{})},body}),env);
   },
-  localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},confirm:()=>true});
+  localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},confirm});
  vm.runInContext(fs.readFileSync(new URL('../docs/file-sync.js',import.meta.url),'utf8'),context);
  const sync=context.ChapterLabFileSync.create({owner:async()=>owner,practiceSync,store:{
   async list(){return [...data.values()].map(item=>item.metadata);},
@@ -521,3 +521,49 @@ assert.equal(setup.control('fileSyncPrivate').open,false);
 assert.equal(setup.data.size,1);
 assert.equal(html.indexOf('id="fileSyncVault"')<html.indexOf('id="fileSyncCode"'),true);
 console.log('Public vault number is distinct from the private key; rotation retains local PDFs and hides secrets.');
+
+vaults.clear();
+const primary=device([record],null,{cloud:true,loginSync,initialBank:[photo],practiceSync:offlinePractice});
+await primary.unlock(password);await primary.flush();
+let confirmed=false;
+const oldCode=core.newCode(),oldVault=(await core.keys(oldCode,owner)).vault;
+const oldPractice=practiceFor();
+const withOldStorage=device([another],null,{cloud:true,syncCode:oldCode,loginSync,practiceSync:oldPractice,
+ savedSettings:{etag:'"abc"',pending:true,baseline:{fake:'test'}},confirm:()=>confirmed});
+await withOldStorage.unlock(password);await withOldStorage.flush();
+const ui=withOldStorage.control;
+assert.equal(ui('fileSyncSwitchPanel').hidden,false);
+assert(ui('fileSyncCompare').textContent.includes(keys.vault.slice(-4)));
+assert(ui('fileSyncCompare').textContent.includes(oldVault.slice(-4)));
+assert(!ui('fileSyncCompare').textContent.includes(code));
+assert.equal(ui('fileSyncPush').disabled,true);
+assert.equal(withOldStorage.relayAttempts.length,0,'Do not upload/download from either vault until confirmed');
+await ui('fileSyncNow').onclick();
+assert.equal(ui('fileSyncDialog').open,true);
+await ui('fileSyncSwitch').onclick();
+assert.equal(ui('fileSyncVault').textContent,oldVault,'Cancel retains old settings');
+assert.equal(withOldStorage.data.size,1);
+confirmed=true;
+withOldStorage.setOffline(true);
+await ui('fileSyncSwitch').onclick();
+assert.equal(ui('fileSyncVault').textContent,oldVault,'Offline switching retains old settings');
+assert.equal(JSON.parse([...withOldStorage.storage.values()][0]).etag,'"abc"');
+withOldStorage.setOffline(false);
+await ui('fileSyncSwitch').onclick();await withOldStorage.flush();
+assert.equal(ui('fileSyncVault').textContent,keys.vault);
+assert.equal(ui('fileSyncSwitchPanel').hidden,true);
+assert.equal(withOldStorage.data.size,2);
+assert.equal(withOldStorage.data.get(id).answers[0].filename,'answer.png');
+assert.equal(withOldStorage.pictures.size,1);
+assert.deepEqual(oldPractice.state,legacy);
+assert.match(ui('fileSyncStatus').textContent,/已切换到账号存储/);
+assert.equal(JSON.parse([...withOldStorage.storage.values()][0]).loginLinked,true);
+await primary.control('fileSyncNow').onclick();await primary.flush();
+assert.equal(primary.data.size,2,'Local files from the switched browser reached the primary vault');
+const inaccessible=device([another],null,{cloud:true,syncCode:oldCode,loginSync:{...loginSync,loginSyncEnvelope:async()=>core.sealCode(unapproved,password,owner)}});
+await inaccessible.unlock(password);await inaccessible.flush();
+await inaccessible.control('fileSyncSwitch').onclick();
+assert.equal(inaccessible.control('fileSyncVault').textContent,oldVault);
+assert.equal(inaccessible.control('fileSyncSwitchPanel').hidden,false);
+assert.equal(inaccessible.data.size,1);
+console.log('Same-account vault switch: confirmation, offline and denied rollback, preserved local files, merged remote files and reverse sync passed.');

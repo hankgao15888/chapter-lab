@@ -21,7 +21,12 @@
    const pictures=bank.map(row=>[row.id,row.version]).sort();
    return {files,bank,stamp:await core.stamp([versions,pictures,practiceSnapshot()])};
   }
-  let bankCount=0;
+  let bankCount=0,accountTarget=null;
+  const switchButton=$('fileSyncSwitch');
+  function accountHint(){
+   const short=vault=>vault.slice(0,6)+'…'+vault.slice(-4);
+   return accountTarget?'本机 '+short(cryptoKeys.vault)+'，账号 '+short(accountTarget.keys.vault)+'。请在「文件同步」核对后切换。':'';
+  }
   const upload=$('fileSyncPush'),pull=$('fileSyncPull'),skip=$('fileSyncSkip');
   const folderAPI=root.ChapterLabSyncFolder;
   const hasFolderPicker=typeof root.showDirectoryPicker==='function'&&Boolean(folderAPI);
@@ -45,12 +50,17 @@
   function updateControls(){
    for(const id of controls)$(id).disabled=busy;
    $('fileSyncNow').disabled=busy||linking;
+   $('fileSyncSwitchPanel').hidden=!accountTarget;
+   $('fileSyncCompare').textContent=accountHint();
+   switchButton.disabled=busy||linking||!accountTarget;
+   for(const id of ['fileSyncNew','fileSyncUse','fileSyncRotate'])$(id).disabled=busy||linking;
    $('fileSyncExport').disabled=busy||!cryptoKeys||!bankCount&&select.options.length<2;
    importInput.disabled=busy||!cryptoKeys;
    select.disabled=busy;
    keyInput.disabled=busy;
-   upload.disabled=busy||!endpoint||!cryptoKeys||(!bankCount&&select.options.length<2&&!practiceSnapshot());
-   pull.disabled=busy||!endpoint||!cryptoKeys;
+   upload.disabled=busy||linking||!!accountTarget||!endpoint||!cryptoKeys||(!bankCount&&select.options.length<2&&!practiceSnapshot());
+   pull.disabled=busy||linking||!endpoint||!cryptoKeys;
+   pull.textContent=accountTarget?'先下载旧编号资料':'下载到此设备';
    skip.hidden=!skipDownload;
    $('fileSyncNew').hidden=Boolean(cryptoKeys);
    $('fileSyncVault').textContent=cryptoKeys?.vault||'暂无编号。已有云端资料请用原账号重新登录。';
@@ -126,12 +136,13 @@
   }
   async function setCode(code){
    code=code.trim().toLowerCase();
+   if(code===accountTarget?.keys.vault)throw Error('这是账号的存储编号。请直接点「使用账号已关联的存储」。');
    if(code===cryptoKeys?.vault)throw Error('你填的是当前存储编号。开通时请直接点「复制存储编号」，不需要填写密钥。');
    if(settings.code&&settings.code!==code&&!root.confirm('更换密钥将生成不同的存储编号，需要重新开通。已有云端备份仍需原密钥才能读取。本机文件会保留。确定继续吗？'))return false;
    const derived=await core.keys(code,account);
    const changed=settings.code!==code;
    writeSettings(changed?{code}:settings);
-   if(changed){loginCode=null;loginNotice='';pendingUpload=null;route=null;activity('存储编号已更新，请核对新编号。');}
+   if(changed){accountTarget=null;loginCode=null;loginNotice='';pendingUpload=null;route=null;activity('存储编号已更新，请核对新编号。');}
    hidePrivate();
    cryptoKeys=derived;
    keyInput.value=code;
@@ -170,7 +181,7 @@
      }
    }catch{}
    $('fileSyncCloudState').textContent=endpoint?
-    (settings.loginLinked?'学员账号已关联，同账号登录后会自动恢复。':'原电脑首次关联后，其他设备用同一学员账号登录即可自动恢复。')+' 每次备份最多 80 MB。':
+    (accountTarget?'已暂停本机自动同步，等待选择存储。':settings.loginLinked?'学员账号已关联，同账号登录后会自动恢复。':'在已开通的设备用密码重新登录完成关联，再在其他设备用同一账号和密码重新登录。')+' 每次备份最多 80 MB。':
     endpointChecked?'云端存储尚未开通。':'暂时无法读取云端配置。';
   }
   $('fileSyncOpen').onclick=()=>{
@@ -318,20 +329,20 @@
    return cloud?.syncEndpoints?.()||[cloud?.syncEndpoint?.()].filter(Boolean);
   }
   const plain={'Content-Type':'text/plain;charset=UTF-8'};
-  function cloudRead(signal,etag){
+  function cloudRead(signal,etag,keys){
    if(relayRoutes().includes(route)){
     return root.fetch(new URL('/v1/files/read',route),{
      method:'POST',cache:'no-store',signal,credentials:'omit',redirect:'error',
-     headers:plain,body:JSON.stringify({token:cryptoKeys.token,etag})
+     headers:plain,body:JSON.stringify({token:keys.token,etag})
     });
    }
    return root.fetch(route||endpoint,{method:'GET',cache:'no-store',signal,redirect:'error',
-    headers:{Authorization:'Bearer '+cryptoKeys.token,...(etag&&{'If-None-Match':etag})}});
+    headers:{Authorization:'Bearer '+keys.token,...(etag&&{'If-None-Match':etag})}});
   }
   async function useLoginKey(password){
    const cloud=root.ChapterLabCloudAI;
    if(linking||!cloud?.enabled())return;
-   linking=true;loginNotice='';
+   linking=true;loginNotice='';loginCode=null;accountTarget=null;updateControls();
    try{
     await initialize();
     activity('正在关联学员账号的同步资料…');
@@ -349,9 +360,15 @@
     let code;
     if(envelope){
      try{code=await core.openCode(envelope,password,account);}
-     catch{if(!original)throw Error('当前密码无法解锁原同步资料，请在保留原密钥的电脑上重新登录。');}
+     catch{throw Error('当前密码无法解锁原同步资料，请在保留原密钥的电脑上重新登录。');}
     }
-    if(code&&original&&code!==original)throw Error('本机与学员账号的同步资料不同。请在原电脑核对原同步密钥。');
+    if(code&&original&&code!==original){
+     // A public vault ID is never accepted as authority to select a vault.
+     // Offer a switch only after decrypting this student's login envelope.
+     accountTarget={code,keys:await core.keys(code,account)};
+     loginNotice=accountHint();
+     return;
+    }
     if(!code&&original){
      const {token}=await core.keys(original,account);
      const envelope=await core.sealCode(original,password,account);
@@ -363,14 +380,14 @@
     else loginNotice='请先在保留原同步设置的电脑上用学员名和密码重新登录一次。';
    }catch(error){loginNotice=error.message||'暂时无法关联学员的云端资料。';}
    finally{
-    linking=false;
+    linking=false;updateControls();
     if(loginNotice)activity(loginNotice);
     if(busy)autoRequested=true;else queueAuto(0);
    }
   }
   activeUnlock=useLoginKey;
-  function cloudError(response){
-   const messages={401:'请重新设置原设备的同步密钥。',403:'同步请求被拒绝（403，存储编号尾号 '+cryptoKeys.vault.slice(-4)+'）。请保留原密钥，检查网络或联系管理员核对权限。',409:'另一台设备正在同步，请稍后重试。',412:'云端已有新版本，请稍后重试。',413:'同步包超过云端允许的大小。'};
+  function cloudError(response,keys=cryptoKeys){
+   const messages={401:'请重新设置原设备的同步密钥。',403:'同步请求被拒绝（403，存储编号尾号 '+keys.vault.slice(-4)+'）。请保留原密钥，检查网络或联系管理员核对权限。',409:'另一台设备正在同步，请稍后重试。',412:'云端已有新版本，请稍后重试。',413:'同步包超过云端允许的大小。'};
    return Object.assign(Error(messages[response.status]||'云端同步未完成，请检查网络后重试。'),{
     retryable:[409,412].includes(response.status),tryAnotherRoute:response.status===403||response.status>=500
    });
@@ -426,13 +443,13 @@
    if(settings.pending)autoRequested=true;
    return true;
   }
-  async function downloadCloud(force,connectionWait){
+  async function downloadCloud(force,connectionWait,keys){
    const {empty,etag,blob}=await cloudTransfer(async(signal,allowDownload)=>{
     const current=!force&&settings.baseline&&(!practiceSync||settings.etag===settings.practiceEtag)?settings.etag:null;
-    const response=await cloudRead(signal,current);
+    const response=await cloudRead(signal,current,keys);
     if(response.status===304)return {};
     if(response.status===404)return {empty:true};
-    if(!response.ok)throw cloudError(response);
+    if(!response.ok)throw cloudError(response,keys);
     const etag=response.headers.get('etag');
     if(!etag){await response.body?.cancel();throw Error('无法确认云端文件版本，请稍后重试。');}
     if(!force&&etag===settings.etag&&settings.baseline&&(!practiceSync||etag===settings.practiceEtag)){
@@ -444,7 +461,15 @@
    },connectionWait,{cancellable:true});
    return {empty,etag,blob};
   }
-  async function readCloud(force=false){
+  function commitSwitch(target,metadata){
+   if(target!==accountTarget)throw Error('登录状态已变化，请重新登录。');
+   writeSettings({...metadata,code:target.code,loginLinked:true});
+   cryptoKeys=target.keys;keyInput.value=target.code;hidePrivate();
+   pendingUpload=null;loginCode=null;loginNotice='';accountTarget=null;
+   setFolderFiles([]);updateControls();
+   $('fileSyncCloudState').textContent='已切换到账号存储，原编号云端资料未改动。';
+  }
+  async function readCloud(force=false,target=null){
    let reconcile=false;
    if(!force&&settings.etag){
     const local=await inventory();
@@ -455,13 +480,13 @@
    // An unlinked browser can still have a valid key. Retry through the
    // configured relay if direct access fails, using identical vault credentials.
    const relays=relayRoutes();
-   const routes=[...new Set((settings.loginLinked?[...relays,endpoint]:[endpoint,...relays]).filter(Boolean))];
+   const routes=[...new Set((target||settings.loginLinked?[...relays,endpoint]:[endpoint,...relays]).filter(Boolean))];
    let download;
    for(const [index,address] of routes.entries()){
     route=address;
     const another=index+1<routes.length;
     try{
-     download=await downloadCloud(force||reconcile,another?8000:force?45000:12000);
+     download=await downloadCloud(force||reconcile,another?8000:force?45000:12000,target?.keys||cryptoKeys);
      break;
     }catch(error){
      if(!another||!error.tryAnotherRoute)throw error;
@@ -469,28 +494,34 @@
     }
    }
    const {empty,etag,blob}=download;
+   if(target&&!blob&&!empty)throw Error('账号云端版本未能确认，已保留本机设置。');
    if(empty){
-    if(settings.etag)writeSettings({...settings,etag:'',practiceEtag:'',baseline:{}});
+    if(target)commitSwitch(target,{});
+    else if(settings.etag)writeSettings({...settings,etag:'',practiceEtag:'',baseline:{}});
     return {empty:true,summary:'云端还没有文件。请在原设备打开网站完成备份。'};
    }
    if(!blob)return {summary:'云端资料已是最新。'};
    status.textContent='正在解密并恢复资料…';activity(status.textContent);
-   const {snapshots,practice,bank}=await core.unpackBundle(blob,account,cryptoKeys.key);
+   const {snapshots,practice,bank}=await core.unpackBundle(blob,account,target?.keys.key||cryptoKeys.key);
    let result;
-   try{result=await core.mergeCloud(store,account,snapshots,settings.baseline,canReplace);}
+   // A different vault has no common edit history. Never use the old
+   // baseline to replace local PDFs when joining the account vault.
+   try{result=await core.mergeCloud(store,account,snapshots,target?{}:settings.baseline,canReplace);}
    catch(error){await reloadViews().catch(()=>{});throw error;}
    const bankResult=await applyBank(bank);
    const practicePending=practiceSync?.receive(practice)??false;
    const after=await inventory();
    const extra=after.files.some(file=>!result.baseline[file.id]);
    const pending=Boolean(settings.pending||result.needsUpload||extra||bankResult.needsUpload||practicePending);
-   writeSettings({...settings,etag,stamp:after.stamp,baseline:result.baseline,practiceEtag:etag,pending});
+   const metadata={etag,stamp:after.stamp,baseline:result.baseline,practiceEtag:etag,pending};
+   if(target)commitSwitch(target,metadata);
+   else writeSettings({...settings,...metadata});
    if(result.added||result.updated)await reloadViews();
    else if(practice||bankResult.changed)await listFiles();
    const summary=`云端同步完成：新增 ${result.added} 份，更新 ${result.updated} 份 PDF。${bank.length?'已合并 '+bank.length+' 道题库原图。':''}${practice?'错题和练习记录也已合并。':''}${result.conflicts?`已保留 ${result.conflicts} 份不同版本。`:''}`;
    return {summary};
   }
-  async function syncAutomatically(force=false){
+  async function syncAutomatically(force=false,target=null){
    if(linking)return;
    if(busy){autoRequested=true;return;}
    lastCheck=Date.now();
@@ -498,6 +529,12 @@
     try{
      await initialize();
      if(linking)return;
+     if(accountTarget&&!target){
+      await loadEndpoint();
+      status.textContent=accountHint();activity(status.textContent);
+      if(force&&!dialog.open){hidePrivate();dialog.showModal();}
+      return;
+     }
      if(loginCode){
       const code=loginCode;
       loginCode=null;
@@ -515,20 +552,29 @@
       activity(status.textContent);return;
      }
      status.textContent='正在连接云端检查资料…';activity(status.textContent);
-     const remote=await readCloud(force);
+     const remote=await readCloud(force,target);
      if((settings.pending||edits>savedEdits||remote.empty)&&(practiceSnapshot()||(await store.list(account)).length||(await bankRows()).length)){
       activity('正在加密备份到云端…');
       await uploadCloud();
       status.textContent='云端备份完成，可在另一台设备查看。';
      }else status.textContent=remote.summary;
+     if(target)status.textContent='已切换到账号存储（尾号 '+cryptoKeys.vault.slice(-4)+'）。'+status.textContent;
      activity(loginNotice?status.textContent+' '+loginNotice:status.textContent);retries=0;
     }catch(error){
-     if(error.retryable&&retries++<3){activity('等待另一台设备同步完成…');queueAuto(1800);}
+     if(error.retryable&&!accountTarget&&retries++<3){activity('等待另一台设备同步完成…');queueAuto(1800);}
      else if(!error.cloudConnection)activity(error.message);
      throw error;
     }
    });
   }
+  switchButton.onclick=()=>{
+   const target=accountTarget;
+   if(!target||busy||linking)return;
+   const message='从本机尾号 '+cryptoKeys.vault.slice(-4)+' 切换到账号尾号 '+target.keys.vault.slice(-4)+'？本机学习资料会合并到账号。旧云端资料会保留，以后访问旧备份仍需要原密钥。';
+   if(!root.confirm(message))return;
+   root.clearTimeout(timer);retries=0;
+   return syncAutomatically(true,target);
+  };
   function queueAuto(delay=1500){
    root.clearTimeout(timer);timer=root.setTimeout(syncAutomatically,delay);
   }
@@ -538,7 +584,7 @@
    try{if(!settings.pending)writeSettings({...settings,pending:true});}
    catch{settings={...settings,pending:true};}
    retries=0;
-   if(!defer){activity('本机已保存，等待备份…');queueAuto();}
+   if(!defer){activity(accountHint()||'本机已保存，等待备份…');queueAuto();}
   }
   upload.onclick=()=>task('正在检查云端是否有更新…',async()=>{
    await readCloud();

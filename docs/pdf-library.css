@@ -82,3 +82,7 @@
 .file-sync-section #fileSyncFolderPackage{box-sizing:border-box;width:100%;margin:4px 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:white}
 #fileSyncFolderState{overflow-wrap:anywhere}
 #fileSyncDialog #fileSyncStatus{position:sticky;top:0;z-index:1;padding:8px 10px;background:#eef3e6;border-radius:7px}
+
+.file-sync-switch{border:1px solid var(--line);border-radius:12px;background:#eef6f0;padding:14px;margin:0 0 18px;overflow-wrap:anywhere}
+.file-sync-switch p{font-size:14px;line-height:1.65;margin:6px 0 10px}
+#fileSyncCompare{font-weight:650;color:var(--ink)}
