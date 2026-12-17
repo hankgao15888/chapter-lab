@@ -359,13 +359,13 @@
   }
   activeUnlock=useLoginKey;
   function cloudError(response){
-   const messages={401:'请重新设置原设备的同步密钥。',403:'当前存储编号未开通。请确认使用原设备的同步密钥，或把存储编号提供给管理员。',409:'另一台设备正在同步，请稍后重试。',412:'云端已有新版本，请稍后重试。',413:'同步包超过云端允许的大小。'};
+   const messages={401:'请重新设置原设备的同步密钥。',403:'同步请求被拒绝（403，存储编号尾号 '+cryptoKeys.vault.slice(-4)+'）。请保留原密钥，检查网络或联系管理员核对权限。',409:'另一台设备正在同步，请稍后重试。',412:'云端已有新版本，请稍后重试。',413:'同步包超过云端允许的大小。'};
    return Object.assign(Error(messages[response.status]||'云端同步未完成，请检查网络后重试。'),{
-    retryable:[409,412].includes(response.status),tryAnotherRoute:response.status>=500
+    retryable:[409,412].includes(response.status),tryAnotherRoute:response.status===403||response.status>=500
    });
   }
   async function sendChunk(packet){
-   const addresses=[...new Set([route,...(settings.loginLinked?relayRoutes():[]),endpoint].filter(Boolean))];
+   const addresses=[...new Set([route,...relayRoutes(),endpoint].filter(Boolean))];
    const payload=JSON.stringify({token:cryptoKeys.token,...packet});
    for(let attempt=0;attempt<3;attempt++){
     try{
@@ -441,8 +441,10 @@
     reconcile=incomplete||(!settings.pending&&local.stamp!==settings.stamp);
    }
 
-   const linked=settings.loginLinked?relayRoutes():[];
-   const routes=[...new Set([...linked,endpoint].filter(Boolean))];
+   // An unlinked browser can still have a valid key. Retry through the
+   // configured relay if direct access fails, using identical vault credentials.
+   const relays=relayRoutes();
+   const routes=[...new Set((settings.loginLinked?[...relays,endpoint]:[endpoint,...relays]).filter(Boolean))];
    let download;
    for(const [index,address] of routes.entries()){
     route=address;
@@ -508,7 +510,7 @@
       await uploadCloud();
       status.textContent='云端备份完成，可在另一台设备查看。';
      }else status.textContent=remote.summary;
-     activity(loginNotice||status.textContent);retries=0;
+     activity(loginNotice?status.textContent+' '+loginNotice:status.textContent);retries=0;
     }catch(error){
      if(error.retryable&&retries++<3){activity('等待另一台设备同步完成…');queueAuto(1800);}
      else if(!error.cloudConnection)activity(error.message);

@@ -130,7 +130,7 @@ for(const match of fs.readFileSync(new URL('../docs/file-sync.js',import.meta.ur
 console.log('File sync: complete encrypted round trips, changed snapshots, wrong students/keys, tamper detection, private storage authentication and conditional updates passed.');
 
 // Two independent browser profiles: export on device one and recover using device two.
-function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost,dropChunkResponse,initialBank=[]}={}){
+function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync,savedSettings,unavailableHost,dropChunkResponse,initialBank=[],refusedHost}={}){
  const pictures=new Map(initialBank.map(row=>[row.id,row]));
  const data=new Map(initial.map(item=>[item.metadata.id,structuredClone(item)]));
  const storage=new Map(),controls=new Map(),downloads=[],relayAttempts=[],chunkAttempts=[];
@@ -146,6 +146,7 @@ function device(initial,folder=null,{syncCode,cloud=false,loginSync,practiceSync
   AbortController,URL,btoa,location:{hostname:'example.test'},fetch:async(url,{method,headers,body,signal}={})=>{
    if(offline)throw Error('Offline');
    if(url==='file-sync-config.json')return {ok:true,json:async()=>({endpoint:cloud?'https://example.invalid':''})};
+   if(new URL(url).hostname===refusedHost)return new Response(null,{status:403});
    if(new URL(url).pathname==='/v1/files/read'){
     const {hostname}=new URL(url);
     relayAttempts.push(hostname);
@@ -484,3 +485,19 @@ assert.equal(cleared.pictures.size,1);
 assert.deepEqual(cleared.data.get(id).metadata.questions,record.metadata.questions);
 assert.deepEqual(await cleared.data.get(id).answers[0].blob.arrayBuffer(),await png.arrayBuffer());
 console.log('Cross-browser account: original images, PDFs on both devices, saved questions, answers and stale-browser recovery passed.');
+
+const blockedDirect=device([],null,{cloud:true,syncCode:code,loginSync,refusedHost:'example.invalid'});
+blockedDirect.sync.start();await blockedDirect.flush();
+assert.deepEqual(blockedDirect.relayAttempts,['relay.invalid']);
+assert.equal(blockedDirect.data.size,2,'A 403 from the direct route should not prevent reading an authorized vault via the relay');
+const blockedRelay=device([],null,{cloud:true,loginSync,refusedHost:'relay.invalid'});
+await blockedRelay.unlock(password);await blockedRelay.flush();
+assert.equal(blockedRelay.data.size,2,'Retry a blocked relay via the original endpoint');
+const unapproved=core.newCode(),denied=device([],null,{cloud:true,syncCode:unapproved,loginSync});
+denied.sync.start();await denied.flush();
+const deniedStatus=denied.control('fileSyncActivity').textContent;
+assert.match(deniedStatus,/403/);
+assert(deniedStatus.includes((await core.keys(unapproved,owner)).vault.slice(-4)));
+assert(!deniedStatus.includes(unapproved)&&!deniedStatus.includes('未开通'));
+assert.equal(denied.data.size,0);
+console.log('Blocked sync routes fall back without changing the vault, and unauthorized keys remain denied.');
