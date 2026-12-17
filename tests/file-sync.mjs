@@ -501,3 +501,23 @@ assert(deniedStatus.includes((await core.keys(unapproved,owner)).vault.slice(-4)
 assert(!deniedStatus.includes(unapproved)&&!deniedStatus.includes('未开通'));
 assert.equal(denied.data.size,0);
 console.log('Blocked sync routes fall back without changing the vault, and unauthorized keys remain denied.');
+
+const setup=device([record]);
+await setup.control('fileSyncOpen').onclick();
+await setup.control('fileSyncNew').onclick();
+const firstId=setup.control('fileSyncVault').textContent;
+assert.match(firstId,/^[a-f0-9]{64}$/);
+assert.notEqual(firstId,setup.control('fileSyncCode').value);
+setup.control('fileSyncCode').value=firstId;
+await setup.control('fileSyncUse').onclick();
+assert.match(setup.control('fileSyncStatus').textContent,/填的是当前存储编号/);
+assert.equal(setup.control('fileSyncVault').textContent,firstId);
+setup.control('fileSyncPrivate').open=true;
+setup.control('fileSyncReveal').onclick();
+await setup.control('fileSyncRotate').onclick();
+assert.equal(setup.control('fileSyncCode').type,'password');
+assert.notEqual(firstId,setup.control('fileSyncVault').textContent);
+assert.equal(setup.control('fileSyncPrivate').open,false);
+assert.equal(setup.data.size,1);
+assert.equal(html.indexOf('id="fileSyncVault"')<html.indexOf('id="fileSyncCode"'),true);
+console.log('Public vault number is distinct from the private key; rotation retains local PDFs and hides secrets.');

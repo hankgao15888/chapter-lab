@@ -27,7 +27,7 @@
   const hasFolderPicker=typeof root.showDirectoryPicker==='function'&&Boolean(folderAPI);
   const folderSelect=$('fileSyncFolderPackage');
   let directory=null,folderFiles=[];
-  const controls=['fileSyncNew','fileSyncUse','fileSyncReveal','fileSyncCopy','fileSyncExport'];
+  const controls=['fileSyncNew','fileSyncRotate','fileSyncUse','fileSyncReveal','fileSyncCopy','fileSyncExport'];
   let account,settings={},endpoint='',cryptoKeys=null,busy=false,initializing,endpointChecked=false;
   let edits=0,savedEdits=0,timer,autoRequested=false,lastCheck=0,retries=0;
   let skipDownload,linking=false,loginCode,loginNotice='',route,pendingUpload;
@@ -52,7 +52,8 @@
    upload.disabled=busy||!endpoint||!cryptoKeys||(!bankCount&&select.options.length<2&&!practiceSnapshot());
    pull.disabled=busy||!endpoint||!cryptoKeys;
    skip.hidden=!skipDownload;
-   $('fileSyncVault').textContent=cryptoKeys?.vault||'请先设置同步密钥。';
+   $('fileSyncNew').hidden=Boolean(cryptoKeys);
+   $('fileSyncVault').textContent=cryptoKeys?.vault||'暂无编号。已有云端资料请用原账号重新登录。';
    $('fileSyncCopyVault').disabled=busy||!cryptoKeys;
    $('fileSyncFolderPick').disabled=busy||!hasFolderPicker;
    $('fileSyncFolderSave').disabled=busy||!directory||!cryptoKeys||!bankCount&&select.options.length<2;
@@ -119,11 +120,19 @@
    return `已导入 ${result.added} 份 PDF，跳过 ${result.same} 份相同文件。${result.conflicts?`其中 ${result.conflicts} 份不同版本另存为副本。`:''}${restorePractice?'错题本、练习记录和已保存的练习卷也已合并。':''}`;
   }
   async function reloadViews(){await listFiles();await onRestored();}
+  function hidePrivate(){
+   keyInput.type='password';$('fileSyncReveal').textContent='显示密钥';
+   if($('fileSyncPrivate').open)$('fileSyncPrivate').open=false;
+  }
   async function setCode(code){
    code=code.trim().toLowerCase();
-   if(settings.code&&settings.code!==code&&!root.confirm('更换密钥会切换到另一组同步文件。确定继续吗？'))return false;
+   if(code===cryptoKeys?.vault)throw Error('你填的是当前存储编号。开通时请直接点「复制存储编号」，不需要填写密钥。');
+   if(settings.code&&settings.code!==code&&!root.confirm('更换密钥将生成不同的存储编号，需要重新开通。已有云端备份仍需原密钥才能读取。本机文件会保留。确定继续吗？'))return false;
    const derived=await core.keys(code,account);
-   writeSettings(settings.code===code?settings:{code});
+   const changed=settings.code!==code;
+   writeSettings(changed?{code}:settings);
+   if(changed){loginCode=null;loginNotice='';pendingUpload=null;route=null;activity('存储编号已更新，请核对新编号。');}
+   hidePrivate();
    cryptoKeys=derived;
    keyInput.value=code;
    await refreshWithSavedPermission();
@@ -167,17 +176,18 @@
   $('fileSyncOpen').onclick=()=>{
    if(dialog.open)return;
    dialog.showModal();
-   keyInput.type='password';$('fileSyncReveal').textContent='显示密钥';
+   hidePrivate();
    return task('正在读取同步设置…',async()=>{
     await initialize();await loadEndpoint();await listFiles();await refreshWithSavedPermission();
     status.textContent=cryptoKeys?
      (endpoint&&$('fileSyncActivity').textContent)||'可导出同步包，或导入另一台设备的同步包。':
-     '请先生成密钥，或填入原设备的同步密钥。';
+     loginNotice||'首次使用请生成编号。已关联的设备用原学员名和密码登录即可。';
    });
   };
   $('fileSyncNew').onclick=()=>task('正在生成密钥…',async()=>{
-   status.textContent=await setCode(core.newCode())?'已生成。请复制密钥并妥善保存。':'已取消更换密钥。';
+   status.textContent=await setCode(core.newCode())?'本机文件已保留。请点「复制存储编号」发给管理员，开通后用学员名和密码重新登录。':'已取消更换密钥。';
   });
+  $('fileSyncRotate').onclick=$('fileSyncNew').onclick;
   $('fileSyncUse').onclick=()=>task('正在设置密钥…',async()=>{
    const applied=await setCode(keyInput.value);
    status.textContent=applied?'已保存这台设备的同步密钥。':'已取消更换密钥。';
@@ -189,13 +199,14 @@
   };
   $('fileSyncCopy').onclick=()=>task('正在复制…',async()=>{
    if(!cryptoKeys)throw Error('请先生成或设置同步密钥。');
-   try{await root.navigator.clipboard.writeText(settings.code);status.textContent='已复制同步密钥。';}
+   try{await root.navigator.clipboard.writeText(settings.code);status.textContent='已复制私密密钥。请勿发送给管理员或他人。';}
    catch{status.textContent='自动复制失败。请显示密钥后手动复制。';}
   });
   $('fileSyncCopyVault').onclick=()=>task('正在复制存储编号…',async()=>{
    if(!cryptoKeys)throw Error('请先设置同步密钥。');
+   hidePrivate();
    try{await root.navigator.clipboard.writeText(cryptoKeys.vault);status.textContent='已复制存储编号。开通云端只需要这个编号。';}
-   catch{status.textContent='自动复制失败。请选中下方显示的编号手动复制。';}
+   catch{status.textContent='自动复制失败。请选中「同步存储编号」下的编号手动复制。';}
   });
   $('fileSyncExport').onclick=()=>task('正在加密所选资料…',async()=>{
    const encrypted=await makePack(select.value);
@@ -538,7 +549,8 @@
   pull.onclick=()=>task('正在连接云端，最多等待 45 秒…',async()=>{
    status.textContent=(await readCloud(true)).summary;activity(status.textContent);
   });
-  dialog.addEventListener('close',()=>{keyInput.type='password';});
+  $('fileSyncPrivate').addEventListener('toggle',()=>{if(!$('fileSyncPrivate').open)hidePrivate();});
+  dialog.addEventListener('close',hidePrivate);
   let started=false;
   function start(){
    if(started)return;started=true;

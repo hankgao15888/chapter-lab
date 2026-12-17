@@ -74,7 +74,7 @@
 .file-sync-section label{font-size:12px}
 #fileSyncDocument,#fileSyncCode{box-sizing:border-box;width:100%;margin:4px 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:white}
 #fileSyncCode,#fileSyncVault{font-family:ui-monospace,monospace}
-#fileSyncVault{overflow-wrap:anywhere}
+#fileSyncVault{display:block;overflow-wrap:anywhere;padding:10px 12px;margin:6px 0 10px;border:1px solid var(--line);border-radius:8px;background:white;user-select:all;-webkit-user-select:all}
 .file-sync-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .file-sync-actions button:disabled{opacity:.46;cursor:default}
 #fileSyncDialog #fileSyncStatus{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
