@@ -191,6 +191,80 @@ if(window.IntersectionObserver){
  const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)&&!$('#paperMore').hidden)appendPapers();},{rootMargin:'0px 0px 160px 0px'});
  observer.observe($('#paperMore'));
 }
+function markedParts(q){return (q.localPDF?q.wrongParts:saved.notebook[q.id]?.wrongParts)||[];}
+function partBar(q){
+ const parts=markedParts(q);
+ return `<div class="parts-bar"><span>${parts.length?'错在':'小问'}</span>${parts.map(part=>`<b>${esc(part)}</b>`).join('')}<button type="button" data-mark-parts="${esc(q.id)}">${parts.length?'编辑标注':'＋ 标注错的小问'}</button></div>`;
+}
+function editWrongParts(q){
+ const dialog=$('#wrongPartsDialog'),input=$('#wrongPartsInput'),options=$('#wrongPartsOptions');
+ const error=$('#wrongPartsError'),save=$('#wrongPartsSave');
+ const initial=markedParts(q);
+ let choices=['(a)','(b)','(c)','(d)','(e)','(f)','(i)','(ii)','(iii)','(iv)'];
+ const showChoices=()=>{
+  options.innerHTML=[...new Set([...choices,...initial])].map(label=>`<button type="button" data-part-choice="${esc(label)}">${esc(label)}</button>`).join('');
+  highlight();
+ };
+ function highlight(){
+  error.textContent='';
+  let current=[];
+  try{current=notebookModel.parseParts(input.value);}catch(e){error.textContent=e.message;}
+  for(const button of options.querySelectorAll('button'))button.setAttribute('aria-pressed',String(current.includes(button.dataset.partChoice)));
+ }
+ $('#wrongPartsSource').textContent=q.title+' · '+(q.localPDF?q.label:'Q'+q.number);
+ $('#wrongPartsHint').textContent='常用编号 · 可多选';
+ input.value=initial.join('、');
+ input.oninput=highlight;
+ options.onclick=event=>{
+  const button=event.target.closest('[data-part-choice]');
+  if(!button)return;
+  try{
+   const parts=notebookModel.parseParts(input.value),item=button.dataset.partChoice;
+   const next=parts.includes(item)?parts.filter(p=>p!==item):[...parts,item];
+   input.value=notebookModel.parseParts(next.join('、')).join('、');
+   highlight();
+  }catch(e){error.textContent=e.message;}
+ };
+ $('#wrongPartsClear').onclick=()=>{input.value='';highlight();};
+ save.disabled=false;
+ $('#wrongPartsForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(save.disabled)return;
+  save.disabled=true;
+  try{
+   const parts=notebookModel.parseParts(input.value);
+   if(q.localPDF)await pdfLibrary.setWrongParts(q.documentId,q.questionId,parts);
+   else{
+    const previous=saved.notebook[q.id];
+    if(!previous)throw Error('此题已移出错题本。');
+    const next={...previous};
+    if(parts.length)next.wrongParts=parts;else delete next.wrongParts;
+    saved.notebook[q.id]=next;
+    if(!persist()){saved.notebook[q.id]=previous;throw Error('保存失败，请检查浏览器的可用空间。');}
+    const bar=Array.from($$('[data-mark-parts]')).find(btn=>btn.dataset.markParts===q.id);
+    if($('#notebookSearch').value.trim())renderNotebook();
+    else if(bar)bar.closest('.parts-bar').outerHTML=partBar(q);
+   }
+   if(dialog.dataset.id===q.id)dialog.close();
+   toast(parts.length?'已标注 '+parts.join('、'):'已清除小问标注，整题仍在错题本。');
+  }catch(e){error.textContent=e.message;}
+  finally{save.disabled=false;}
+ };
+ dialog.dataset.id=q.id;
+ showChoices();
+ dialog.showModal();
+ if(!q.localPDF&&ph03Button(q)){
+  revisionCourses[q.subject][1]().then(({index})=>{
+   if(!dialog.open||dialog.dataset.id!==q.id)return;
+   const labels=index.get(q.id)?.parts.map(part=>part.label.replace(/^Q\d+(?=\()/,'')).filter(label=>label!=='Q'+q.number);
+   if(labels?.length&&notebookModel.validParts(labels)){
+    choices=labels;
+    $('#wrongPartsHint').textContent='本题小问 · 可多选';
+    showChoices();
+   }
+  }).catch(()=>{}); // Manual entry is available even when revision notes are offline.
+ }
+}
 function notebookQuestions(){return [...QM.values()].filter(q=>q.subject===state.notebookSubject&&notebookModel.includes(saved,q.id,state.notebookStatus)).concat((pdfLibrary.entries?.()||[]).filter(q=>q.subject===state.notebookSubject&&q.notebookStatus===state.notebookStatus));}
 function notebookPool(){
  const chapter=$('#notebookChapter').value,term=$('#notebookSearch').value.trim().toLowerCase();
@@ -198,7 +272,7 @@ function notebookPool(){
   const chapters=qCh(q);
   if(chapter==='unmapped'&&chapters.length)return false;
   if(chapter&&chapter!=='unmapped'&&!chapters.includes(chapter))return false;
-  return !term||`${q.text} ${q.number} ${q.title} ${q.sourceUnit} ${BOARD[q.board]} ${chapters.map(id=>CH.get(id)?.zh).join(' ')}`.toLowerCase().includes(term);
+  return !term||`${q.text} ${q.number} ${q.title} ${q.sourceUnit} ${BOARD[q.board]} ${markedParts(q).join(" ")} ${chapters.map(id=>CH.get(id)?.zh).join(' ')}`.toLowerCase().includes(term);
  });
 }
 function renderNotebook(){
@@ -244,10 +318,15 @@ function renderNotebook(){
  $('#notebookTotal').textContent=String(stats.total);
  $('#notebookResultCount').textContent=`${SUBJECT[subject]} · ${mastered?'已掌握':'待掌握'} ${all.length} 道 · 当前筛选 ${qs.length} 道`;
  $('#notebookPractice').disabled=mastered||!qs.some(q=>!q.withdrawn&&q.autoSelectable!==false&&q.marks&&qCh(q).length);
- $('#notebookList').innerHTML=qs.slice((state.wrongPage-1)*12,state.wrongPage*12).map(q=>`<section class="notebook-entry">${q.localPDF?pdfLibrary.questionCard(q,true):card(q)}${q.localPDF?'':`<div class="notebook-review-actions"><span>${mastered?'已掌握的题目会保留在这里。':'这道题现在掌握了吗？'}</span><button type="button" class="${mastered?'quiet':'primary'}" data-question-id="${esc(q.id)}" data-notebook-result="${mastered?'wrong':'correct'}">${mastered?'↺ 仍需复习，移回待掌握':'✓ 我已掌握'}</button></div>`}</section>`).join('')||(all.length?'<div class="empty-state"><strong>当前筛选没有题目</strong>试试其他章节或搜索词。<br><button class="quiet" id="resetNotebookFilters">清除筛选</button></div>':`<div class="empty-state"><span class="notebook-empty-mark" aria-hidden="true">${mastered?'✓':'↺'}</span><strong>${mastered?'还没有已掌握的'+SUBJECT[subject]+'错题':'暂时没有待掌握的'+SUBJECT[subject]+'错题'}</strong>${mastered?'在「待掌握」中点击「我已掌握」，题目就会保留在这里。':'在题库或练习卷中点击「收录错题」，就能按科目接着练。'}<br><button class="quiet" id="browseNotebookBank">去题库选题 →</button></div>`);
+ $('#notebookList').innerHTML=qs.slice((state.wrongPage-1)*12,state.wrongPage*12).map(q=>`<section class="notebook-entry">${partBar(q)}${q.localPDF?pdfLibrary.questionCard(q,true):card(q)}${q.localPDF?'':`<div class="notebook-review-actions"><span>${mastered?'已掌握的题目会保留在这里。':'这道题现在掌握了吗？'}</span><button type="button" class="${mastered?'quiet':'primary'}" data-question-id="${esc(q.id)}" data-notebook-result="${mastered?'wrong':'correct'}">${mastered?'↺ 仍需复习，移回待掌握':'✓ 我已掌握'}</button></div>`}</section>`).join('')||(all.length?'<div class="empty-state"><strong>当前筛选没有题目</strong>试试其他章节或搜索词。<br><button class="quiet" id="resetNotebookFilters">清除筛选</button></div>':`<div class="empty-state"><span class="notebook-empty-mark" aria-hidden="true">${mastered?'✓':'↺'}</span><strong>${mastered?'还没有已掌握的'+SUBJECT[subject]+'错题':'暂时没有待掌握的'+SUBJECT[subject]+'错题'}</strong>${mastered?'在「待掌握」中点击「我已掌握」，题目就会保留在这里。':'在题库或练习卷中点击「收录错题」，就能按科目接着练。'}<br><button class="quiet" id="browseNotebookBank">去题库选题 →</button></div>`);
  $('#notebookPagination').innerHTML=qs.length?pagination(state.wrongPage,pages,'notebook'):'';
  bindCards('#notebookList');
- $('#notebookList').onclick=event=>pdfLibrary.handleAction?.(event);
+ $('#notebookList').onclick=event=>{
+  const id=event.target.dataset.markParts;
+  if(!id)return pdfLibrary.handleAction?.(event);
+  const q=qs.find(row=>row.id===id);
+  if(q)editWrongParts(q);
+ };
  if($('#resetNotebookFilters'))$('#resetNotebookFilters').onclick=()=>{$('#notebookSearch').value='';$('#notebookChapter').value='';state.wrongPage=1;renderNotebook();};
  if($('#browseNotebookBank'))$('#browseNotebookBank').onclick=()=>switchView('bank');
 }
@@ -275,7 +354,7 @@ async function prepareNotebookPdf(subject){
   if(indexed.length)await loadSubjects([subject]);
   if(!active())return;
   const local=(pdfLibrary.entries?.()||[]).filter(q=>q.subject===subject&&['wrong','correct'].includes(q.notebookStatus));
-  const rows=[...indexed.map(id=>({id,question:QM.get(id),status:saved.practice[id]})),...local.map(question=>({id:question.id,question,status:question.notebookStatus}))];
+  const rows=[...indexed.map(id=>({id,question:{...QM.get(id),wrongParts:saved.notebook[id]?.wrongParts},status:saved.practice[id]})),...local.map(question=>({id:question.id,question,status:question.notebookStatus}))];
   if(!rows.length){progress.textContent='本科目还没有收录的错题。';return;}
   const details=new Map();
   function complete(id,value){

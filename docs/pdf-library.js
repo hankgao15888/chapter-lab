@@ -39,9 +39,21 @@
   async function saveCurrent(options){await store.update(await owner(),metadata(current),options);cacheRecord(current);}
   async function setNotebook(documentId,questionId,status){
    if(![null,'wrong','correct'].includes(status))return;
+   return updateNotebookQuestion(documentId,questionId,question=>{
+    question.notebookStatus=status;
+    if(!status)delete question.wrongParts;
+   });
+  }
+  async function setWrongParts(documentId,questionId,parts){
+   return updateNotebookQuestion(documentId,questionId,question=>{
+    if(!question.notebookStatus)throw Error('此题已移出错题本。');
+    if(parts.length)question.wrongParts=[...parts];else delete question.wrongParts;
+   });
+  }
+  async function updateNotebookQuestion(documentId,questionId,change){
    const record=await store.get(await owner(),documentId),question=record?.questions.find(q=>q.id===questionId);
    if(!question?.savedAt)throw new Error('请先保存这道题。');
-   question.notebookStatus=status;await store.update(await owner(),metadata(record));
+   change(question);await store.update(await owner(),metadata(record));
    if(current?.id===documentId){current.questions=record.questions;fillEditor(current.questions.find(q=>q.id===selectedId));renderQuestions();}
    cacheRecord(record);await renderHistory();
   }
@@ -412,7 +424,8 @@
     }
     edit.savedAt=old.savedAt||new Date().toISOString();
     edit.notebookStatus=$('#pdfSaveToNotebook').checked?(old.notebookStatus||'wrong'):null;
-    const updated={...old,...edit};const previous=current.questions;
+    const updated={...old,...edit};if(!updated.notebookStatus)delete updated.wrongParts;
+    const previous=current.questions;
     current.questions=current.questions.map(q=>q.id===selectedId?updated:q);
     try{await saveCurrent();}catch(error){current.questions=previous;throw error;}
     const returnToCrop=showingCrop(updated)&&cropDetailsOpen;
@@ -714,7 +727,7 @@
    await onBank(await baseStore.bank(account));
   }
   fileSync?.start();
-  return {saveBank,checkSync:()=>fileSync?.check?.(),renderHistory,importFiles,openRecord,refresh,entries,questionCard,handleAction,setNotebook,renderNotebookEntries,practiceChanged:()=>fileSync?.changed()};
+  return {saveBank,checkSync:()=>fileSync?.check?.(),renderHistory,importFiles,openRecord,refresh,entries,questionCard,handleAction,setNotebook,setWrongParts,renderNotebookEntries,practiceChanged:()=>fileSync?.changed()};
  }
  root.ChapterLabPDFLibrary={create};
 })(globalThis);

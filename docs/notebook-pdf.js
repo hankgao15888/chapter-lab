@@ -48,7 +48,7 @@
    const note=question.localPDF&&question.label&&questionNumber(question.label)!==number?' · '+question.label:'';
    return images.map((src,part)=>`<figure class="notebook-pdf-question">`+
     `<figcaption><strong>${index+1}. ${esc(number==='未注明'?'题号未注明':number)}${esc(note)}${part?'（续）':''}</strong><span>${esc(status==='correct'?'已掌握':'待掌握')}${question.localPDF?' · 外部导入':''}</span>`+
-    `<p><b>考试局</b> ${esc(board)}　<b>试卷类型</b> ${esc(type)}<br><b>年份</b> ${esc(year)}　<b>卷号</b> ${esc(paper)}　<b>原题号</b> ${esc(number)}<br><b>${question.localPDF?'文件':'原卷编号'}</b> ${esc(source||'未注明')}${images.length>1?'　·　题图 '+(part+1)+' / '+images.length:''}</p></figcaption>`+
+    `<p><b>考试局</b> ${esc(board)}　<b>试卷类型</b> ${esc(type)}<br><b>年份</b> ${esc(year)}　<b>卷号</b> ${esc(paper)}　<b>原题号</b> ${esc(number)}${question.wrongParts?.length?'　<b>错在</b> '+esc(question.wrongParts.join('、')):''}<br><b>${question.localPDF?'文件':'原卷编号'}</b> ${esc(source||'未注明')}${images.length>1?'　·　题图 '+(part+1)+' / '+images.length:''}</p></figcaption>`+
     `<img src="${esc(src)}" alt="${esc(number)} 题图" loading="eager">${part===0&&question.materialNote?`<p class="notebook-pdf-note">${esc(question.materialNote)}</p>`:''}</figure>`).join('')+printAnswer(answer,index,number,question.localPDF);
   }).join('');
   return `<article class="notebook-pdf"><h1 class="print-title">${esc(subject)}错题本</h1><p class="print-meta">共 ${entries.length} 道 · 题库 ${entries.length-local} 道 · 外部导入 ${local} 道</p>${cards}</article>`;

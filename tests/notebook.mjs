@@ -31,3 +31,17 @@ assert.equal(model.includes(restored,math,'correct'),true);
 model.restore(restored,{practice:{[physics]:'wrong',[math]:'correct'}});
 assert.equal(restored.notebook[physics].subject,'physics');
 console.log('Notebook legacy migration, six subjects, mastery round-trip, removal and backup restoration passed.');
+
+const labels=model.parseParts('（a）（ii），(b)、b； c(i)  1.2');
+assert.deepEqual(labels,['(a)(ii)','(b)','(c)(i)','1.2']);
+assert.throws(()=>model.parseParts('<script>'));
+assert.deepEqual(model.parseParts(''),[]);
+restored.notebook[physics].wrongParts=labels;
+model.update(restored,physics,'correct','physics');
+assert.deepEqual(model.migrate(restored)[physics].wrongParts,labels);
+const backup={practice:{...restored.practice},notebook:{}};
+model.restore(backup,JSON.parse(JSON.stringify(restored)));
+assert.deepEqual(backup.notebook[physics].wrongParts,labels);
+model.update(backup,physics,'clear','physics');
+model.update(backup,physics,'wrong','physics');
+assert.equal(backup.notebook[physics].wrongParts,undefined);

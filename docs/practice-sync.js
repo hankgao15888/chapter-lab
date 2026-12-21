@@ -1,6 +1,7 @@
 (function(root){
  'use strict';
- const fields=['questions','papers','overrides'];
+ const notebook=typeof module==='object'&&module.exports?require('./notebook-state.js'):root.ChapterLabNotebook;
+ const fields=['questions','papers','overrides','wrongParts'];
  const subjects=new Set(['physics','mathematics','furthermathematics','chemistry','biology','economics']);
  const empty=()=>Object.fromEntries(fields.map(field=>[field,{}]));
  const entries=value=>value&&typeof value==='object'&&!Array.isArray(value)?Object.entries(value):[];
@@ -8,6 +9,7 @@
  function cleanValue(field,value){
   if(value===null)return null;
   if(field==='questions'&&value&&['wrong','correct'].includes(value.status)&&(value.subject===null||subjects.has(value.subject)))return {status:value.status,subject:value.subject};
+  if(field==='wrongParts'&&notebook.validParts(value)&&value.length)return [...new Set(value)];
   if(field==='overrides'&&Array.isArray(value)&&value.length<=100&&value.every(id))return [...new Set(value)];
   if(field==='papers'&&value&&typeof value.title==='string'&&value.title.length<=300&&Number.isFinite(value.minutes)&&value.minutes>0&&value.minutes<=1440&&subjects.has(value.subject)&&typeof value.date==='string'&&Number.isFinite(Date.parse(value.date))&&Array.isArray(value.ids)&&value.ids.length<=500&&value.ids.every(id))return {title:value.title,minutes:value.minutes,subject:value.subject,date:value.date,ids:[...value.ids]};
  }
@@ -24,6 +26,8 @@
   for(const [key,status] of entries(saved.practice))if(id(key)&&['wrong','correct'].includes(status)){
    const subject=saved.notebook?.[key]?.subject;
    out.questions[key]={status,subject:subjects.has(subject)?subject:null};
+   const parts=cleanValue('wrongParts',saved.notebook?.[key]?.wrongParts);
+   if(subjects.has(subject)&&parts)out.wrongParts[key]=parts;
   }
   if(Array.isArray(saved.papers))for(const paper of saved.papers)if(id(paper?.id)){
    const value=cleanValue('papers',paper);if(value)out.papers[paper.id]=value;
@@ -38,12 +42,13 @@
   for(const [key,[,record]] of Object.entries(log.questions))if(record){
    saved.practice[key]=record.status;if(record.subject)saved.notebook[key]={subject:record.subject};
   }
+  for(const [key,[,parts]] of Object.entries(log.wrongParts))if(parts&&saved.notebook[key])saved.notebook[key].wrongParts=[...parts];
   for(const [key,[,record]] of Object.entries(log.papers))if(record)saved.papers.push({id:key,...record,ids:[...record.ids]});
   saved.papers.sort((a,b)=>b.date.localeCompare(a.date));
   for(const [key,[,record]] of Object.entries(log.overrides))if(record)saved.overrides[key]=[...record];
   return saved;
  }
- function size(log){return fields.reduce((sum,field)=>sum+Object.keys(log[field]).length,0);}
+ function size(log){return fields.reduce((sum,field)=>sum+Object.keys(log[field]||{}).length,0);}
  const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  function merge(local,remote){
   const out=empty();let changed=false,needsUpload=false;

@@ -67,3 +67,22 @@ body>header .nav{white-space:nowrap}
 @media(min-width:701px) and (max-width:1400px){body>header{height:auto;min-height:90px;flex-wrap:wrap;padding-top:14px;padding-bottom:0}body>header nav{order:3;width:100%;height:44px;justify-content:center}}
 @media(max-width:700px){body>header nav{justify-content:space-between;gap:6px;overflow-x:auto}body>header .nav{font-size:10px;flex:none}.notebook-count{min-width:16px;height:16px;padding:0 3px;font-size:8px}.wrong-toggle{font-size:10px;padding:5px 8px}.notebook-heading{padding:0 0 18px;margin:0 0 18px;gap:10px}.notebook-heading h2{font-size:23px}.notebook-heading p{font-size:11px}.notebook-stat{min-width:75px}.notebook-stat strong{font-size:30px}.notebook-stat span{font-size:10px}.notebook-toolbar{gap:9px}.notebook-toolbar .search{flex-basis:100%}.notebook-toolbar select{flex:1;width:100%;max-width:100%;padding:9px 6px}.notebook-toolbar .primary{font-size:11px;padding:10px}.notebook-hint{font-size:10px}.paper-practice-actions{justify-content:flex-start}}
 @media print{.wrong-toggle,.paper-practice-actions{display:none!important}}
+
+.parts-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:9px 14px;background:#f8f5ed;border:1px solid var(--line);border-radius:12px 12px 0 0;border-bottom:0;font-size:13px;color:#675c50}
+.parts-bar b{background:#fbe4d7;color:#873913;border-radius:6px;padding:5px 9px;overflow-wrap:anywhere;max-width:100%}
+.parts-bar button{margin-left:auto;min-height:38px;border:1px solid #c3d5ca;background:white;color:var(--green);padding:7px 12px;border-radius:9px;font-weight:600}
+.parts-bar+.question-card,.parts-bar+.pdf-saved-question{border-top-left-radius:0;border-top-right-radius:0}
+#wrongPartsDialog{width:min(480px,94vw);max-height:90vh;max-height:90dvh;overflow:auto}
+#wrongPartsForm{padding:26px 22px;display:block}
+#wrongPartsForm h2{margin:0 32px 6px 0;font-size:22px}
+#wrongPartsSource,#wrongPartsHelp{display:block;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere;margin:6px 0 18px}
+#wrongPartsHint,#wrongPartsForm label{display:block;font-size:14px;font-weight:600;color:var(--ink)}
+#wrongPartsOptions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 20px}
+#wrongPartsOptions button{border:1px solid var(--line);border-radius:9px;background:white;color:var(--ink);min-height:44px;min-width:48px;padding:7px 12px;font-size:16px;overflow-wrap:anywhere;max-width:100%}
+#wrongPartsOptions button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+#wrongPartsOptions button[aria-pressed=true]::before{content:'✓ '}
+#wrongPartsInput{width:100%;margin-top:8px;padding:11px;border:1px solid var(--line);border-radius:8px;font-size:16px}
+#wrongPartsError{color:#9d361c;font-size:14px}
+.parts-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.parts-actions button{min-height:42px}
+#wrongPartsClear{margin-right:auto}

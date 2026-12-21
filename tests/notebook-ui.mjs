@@ -86,9 +86,11 @@ assert(ui.element('#practicedQuestionList').innerHTML.includes(physics[0].id),'T
 assert(!ui.element('#practicedQuestionList').innerHTML.includes(chemistry.id));
 console.log('Notebook app events: subject home, isolated lists, mark/revisit, refresh persistence and empty subjects passed.');
 
-const local={id:'local-pdf-id',questionId:'q1',documentId:'file',label:'Imported force exercise',text:'local force question',number:'Q1',title:'My PDF',localPDF:true,subject:'physics',chapters:[physics[0].chapters[0]],notebookStatus:'wrong',autoSelectable:false};
+const local={id:'local-pdf-id',questionId:'q1',documentId:'file',label:'Imported force exercise',wrongParts:['(a)(ii)','(c)'],text:'local force question',number:'Q1',title:'My PDF',localPDF:true,subject:'physics',chapters:[physics[0].chapters[0]],notebookStatus:'wrong',autoSelectable:false};
 const localUI=app({},[local]);await localUI.settle();localUI.home();assert.equal(localUI.element('#notebookTotal').textContent,'1');
 localUI.subject('physics');await localUI.settle();assert.equal(localUI.element('#notebookPendingCount').textContent,'1');assert(localUI.element('#notebookList').innerHTML.includes(local.label));
+assert.match(localUI.element('#notebookList').innerHTML,/data-mark-parts="local-pdf-id"/);
+assert(localUI.element('#notebookList').innerHTML.includes('(a)(ii)'));
 assert.equal(localUI.element('#notebookPractice').disabled,true,'Local questions without marks must not enter smart paper selection');
 localUI.element('#notebookList').onclick({target:{dataset:{pdfId:local.id,pdfStatus:'correct'}}});localUI.tab('correct');assert(localUI.element('#notebookList').innerHTML.includes(local.label));assert.equal(localUI.element('#notebookMasteredCount').textContent,'1');
 localUI.element('#notebookList').onclick({target:{dataset:{pdfId:local.id,pdfStatus:null}}});assert(!localUI.element('#notebookList').innerHTML.includes(local.label));
@@ -130,6 +132,7 @@ assert.match(printHTML,/考试局.*Cambridge International \(CIE\)/s);
 assert.match(printHTML,/Paper 1 \/ 12/);
 assert.match(printHTML,/>2023|> 2023/);
 assert.match(printHTML,/Q8/);
+assert(printHTML.includes('错在</b> (a)(ii)、(c)'));
 assert.match(printHTML,/blob:external-example.*第 4 道 · Q8 · 上传的答案 · 1 \/ 2.*我的答案.pdf.*blob:answer-page-1.*blob:answer-page-2/s);
 assert.match(printHTML,/官方答案.*正确选项 D.*blob:official-answer/s);
 assert.match(printHTML,/速度 &amp; 动能/);

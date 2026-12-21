@@ -51,6 +51,7 @@
   const {parts,chapters,matchedKeywords,notebookStatus}=question;
   if(!Array.isArray(chapters)||chapters.length>80||!chapters.every(item=>shortText(item,128)))throw Error('同步包中的章节无效。');
   if(matchedKeywords!==undefined&&(!Array.isArray(matchedKeywords)||!matchedKeywords.every(item=>shortText(item,250))))throw Error('同步包中的识别关键词无效。');
+  if(question.wrongParts!==undefined&&(!Array.isArray(question.wrongParts)||question.wrongParts.length>40||!question.wrongParts.every(part=>shortText(part,24))))throw Error('同步包中的小问标注无效。');
   if(notebookStatus!==undefined&&![null,'wrong','correct'].includes(notebookStatus))throw Error('同步包中的错题状态无效。');
   if(!Array.isArray(parts)||!parts.length||parts.length>300)throw Error('同步包中的截图范围无效。');
   for(const part of parts){

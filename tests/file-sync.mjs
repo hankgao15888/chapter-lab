@@ -12,7 +12,7 @@ const pdf=new Blob(['%PDF-1.7 private original']);
 const hash=Buffer.from(await crypto.subtle.digest('SHA-256',await pdf.arrayBuffer())).toString('hex');
 const id=`${owner}:${hash}`;
 const png=new Blob([new Uint8Array([137,80,78,71,13,10,26,10])],{type:'image/png'});
-const record={metadata:{id,owner,fingerprint:hash,title:'My private worksheet',filename:'my-paper.pdf',subject:'physics',pageCount:4,size:pdf.size,createdAt:'2026-11-25T10:00:00Z',questions:[{id:'q1',label:'Stitched question',text:'Worked example',type:'calculation',chapters:['physics-3.2'],savedAt:'2026-11-25T10:00:00Z',notebookStatus:'wrong',parts:[{page:1,left:.1,right:.9,top:.3,bottom:.6},{page:2,left:.2,right:.8,top:.1,bottom:.3}]}]},blob:pdf,answers:[{questionId:'q1',filename:'answer.png',type:'image/png',blob:png}]};
+const record={metadata:{id,owner,fingerprint:hash,title:'My private worksheet',filename:'my-paper.pdf',subject:'physics',pageCount:4,size:pdf.size,createdAt:'2026-11-25T10:00:00Z',questions:[{id:'q1',label:'Stitched question',wrongParts:['(b)(ii)','(c)'],text:'Worked example',type:'calculation',chapters:['physics-3.2'],savedAt:'2026-11-25T10:00:00Z',notebookStatus:'wrong',parts:[{page:1,left:.1,right:.9,top:.3,bottom:.6},{page:2,left:.2,right:.8,top:.1,bottom:.3}]}]},blob:pdf,answers:[{questionId:'q1',filename:'answer.png',type:'image/png',blob:png}]};
 const packageBlob=await core.pack([record],owner,keys.key);
 assert(!(await packageBlob.text()).includes('private original'));
 assert(!(await packageBlob.text()).includes('My private worksheet'));
@@ -365,12 +365,17 @@ assert.equal(next.data.get(id).answers[0].filename,'answer.png');
 
 upgraded.setOffline(true);
 alice.edit(state=>{state.practice[q1]='correct';state.papers=[];});upgraded.sync.changed();await upgraded.flush();
-remote.edit(state=>{state.practice[q2]='wrong';state.notebook[q2]={subject:'mathematics'};});next.sync.changed();await next.flush();
+remote.edit(state=>{state.notebook[q1].wrongParts=['Q1.2','Q1.4'];state.practice[q2]='wrong';state.notebook[q2]={subject:'mathematics'};});next.sync.changed();await next.flush();
 upgraded.setOffline(false);upgraded.event('online');await upgraded.flush();
 next.event('online');await next.flush();
 assert.equal(remote.state.practice[q1],'correct');assert.equal(remote.state.notebook[q1].subject,'physics');
 assert.equal(remote.state.practice[q2],'wrong');assert.equal(remote.state.papers.length,0,'A saved paper deletion is not resurrected by an older device');
 assert.deepEqual(remote.state,alice.state);
+assert.deepEqual(alice.state.notebook[q1].wrongParts,['Q1.2','Q1.4']);
+assert.deepEqual(next.data.get(id).metadata.questions[0].wrongParts,['(b)(ii)','(c)']);
+alice.edit(state=>{delete state.notebook[q1].wrongParts;});upgraded.sync.changed();await upgraded.flush();
+next.event('online');await next.flush();
+assert.deepEqual(remote.state.notebook[q1],{subject:'physics'});
 
 vaults.clear();
 const noPdf=device([],null,{cloud:true,syncCode:code,practiceSync:alice});noPdf.sync.start();await noPdf.flush();

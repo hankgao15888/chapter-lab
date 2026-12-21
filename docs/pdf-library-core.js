@@ -109,6 +109,7 @@
   }
   if(!before.length||!after.length)throw new Error('拆分后两道题都必须包含内容，请调整位置。');
   const draft={...question,reviewed:false,manual:true,savedAt:null,notebookStatus:null};
+  delete draft.wrongParts;
   return [{...draft,id:question.id,label:(question.label+'（上）').slice(0,30),parts:before},{...draft,id:newId,label:(question.label+'（下）').slice(0,30),parts:after}];
  }
  function rectangle(start,end){
