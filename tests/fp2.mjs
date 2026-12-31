@@ -7,7 +7,7 @@ import {notes, chapters} from '../docs/fp2/notes.mjs';
 import {chart} from '../docs/fp2/charts.mjs';
 
 const read = file => readFileSync(new URL('../docs/'+file,import.meta.url),'utf8');
-const catalog = JSON.parse(read('catalog/furthermathematics-d711e1c0f2e6.json'));
+const catalog = JSON.parse(read(vm.runInNewContext(read('data.js'),{window:{}}).subjectIndex.furthermathematics.path));
 const app = read('app.js');
 const scope = {esc:String};
 vm.runInNewContext(app.slice(app.indexOf('function ph03Button('),app.indexOf('const ph03Module=')),scope);

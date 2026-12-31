@@ -140,6 +140,7 @@ function renderChapters(){const counts=new Map();if(catalog.isLoaded(state.subje
 function renderBank(){if(!catalog.isLoaded(state.subject)){renderSubjectStatus();return;}$('#smartBtn').disabled=false;const qs=pool(),pageCount=Math.max(1,Math.ceil(qs.length/12));state.page=Math.min(state.page,pageCount);
  $('#resultTitle').textContent=state.unmapped?'待归类题目':state.chapters.size?`${state.chapters.size} 个章节的${SUBJECT[state.subject]}练习`:`全部${SUBJECT[state.subject]}章节`;
  $('#resultCount').textContent=`${qs.length} 道真题 · ${total(qs)} 分已识别 · 所有分类可调整`;
+ $('#unmappedBtn').hidden=!state.unmapped&&!DB.questions.some(q=>q.subject===state.subject&&!qCh(q).length);
  $('#unmappedBtn').textContent=state.unmapped?'返回全部题目':'查看待归类';
  $('#questionList').innerHTML=qs.slice((state.page-1)*12,state.page*12).map(q=>card(q)).join('')||`<div class="empty-state"><strong>当前条件下还没有题目</strong>试试减少章节或考试局限制，也可到整卷档案查看原卷。<br>章节显示 0 表示当前题库尚未匹配到该章节。</div>`;
  $('#pagination').innerHTML=pagination(state.page,pageCount,'question');bindCards();}

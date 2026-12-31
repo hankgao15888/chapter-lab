@@ -10,7 +10,7 @@ import {partContent} from '../docs/physics-definitions/ph03.mjs';
 import {singleFormulae} from '../docs/physics-definitions/ph03-single.mjs';
 
 const read = name => readFileSync(new URL('../docs/'+name,import.meta.url),'utf8');
-const catalog = JSON.parse(read('catalog/physics-046c8fbd5b8a.json'));
+const catalog = JSON.parse(read(vm.runInNewContext(read('data.js'),{window:{}}).subjectIndex.physics.path));
 const bank = catalog.filter(q => q.board==='oxford-aqa-international' && q.subject==='physics' && q.paperId.endsWith('-PH03'));
 assert.equal(bank.length,344);
 assert.equal(new Set(bank.map(q=>q.paperId)).size,14);

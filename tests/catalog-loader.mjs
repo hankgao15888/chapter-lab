@@ -25,5 +25,15 @@ assert.equal(attempts,2,'Failed downloads can be retried');
 for(const [subject,entry] of Object.entries(db.subjectIndex)){
  const rows=JSON.parse(fs.readFileSync(new URL('../docs/'+entry.path,import.meta.url),'utf8'));
  assert.equal(rows.length,entry.count);assert(rows.every(q=>q.subject===subject));
+ const labels=new Map(db.chapters.filter(c=>c.subject===subject).map(c=>[c.id,c.zh]));
+ const counts={};
+ for(const q of rows){
+  assert(q.chapters.length&&q.mappingStatus!=='unmapped'&&!q.text.startsWith('待归类'),q.id);
+  for(const id of q.chapters){
+   assert(labels.has(id),q.id+' has an invalid chapter: '+id);
+   counts[id]=(counts[id]||0)+1;
+  }
+ }
+ assert.deepEqual({...entry.chapterCounts},counts);
 }
 console.log(JSON.stringify({subjectShards:Object.keys(db.subjectIndex).length,bootstrapBytes:fs.statSync(new URL('../docs/data.js',import.meta.url)).size,cachedPhysicsQuestions:first.length}));
